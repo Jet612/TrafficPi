@@ -78,4 +78,15 @@ find "$out" -mindepth 1 -delete
 cp -r "$work/dashboard/out/." "$out/"
 cp -r "$recording/." "$out/"
 rm -f "$out/demo/recorded_at"
+# Read by Cloudflare Pages and Netlify (other hosts ignore it). The dashboard's own files have their
+# content in their names, so they never change and may be kept for good; the recording keeps the
+# host's default (asked again each time), so that a new upload shows at once. Nothing forbids
+# showing the demo in a frame, so a portfolio page can embed it.
+cat > "$out/_headers" <<'HEADERS'
+/_next/static/*
+  Cache-Control: public, max-age=31536000, immutable
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+HEADERS
 echo "the demo is in $out ($(du -sh "$out" | cut -f1)); try it with: python3 scripts/serve_static_demo.py $out"
