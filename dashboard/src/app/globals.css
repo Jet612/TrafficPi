@@ -138,9 +138,6 @@
     html {
       scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
     }
-    #main {
-      padding-bottom: calc(6rem + env(safe-area-inset-bottom)) !important;
-    }
   }
   body {
     margin: 0;

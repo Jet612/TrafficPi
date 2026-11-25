@@ -69,7 +69,7 @@ export function CalibrationProperties({ view, ...edit }: Edit & { view: Calibrat
             id="calibration-unit"
             value={unit}
             onChange={(event) => view.onUnit(event.target.value as LengthUnit)}
-            className="h-10 rounded-lg border border-baseline bg-surface px-3 text-ink"
+            className="h-10 rounded-lg border border-field bg-surface px-3 text-ink"
           >
             {(["m", "ft"] as const).map((name) => (
               <option key={name} value={name}>

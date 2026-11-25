@@ -12,6 +12,7 @@ import { TrafficStatsSection } from "@/components/traffic-stats";
 import { TrailsCard } from "@/components/trails-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
+import { PageNav } from "@/components/page-nav";
 import { StatusBadge } from "@/components/ui/status";
 import { Segmented } from "@/components/ui/segmented";
 import { api } from "@/lib/api";
@@ -79,7 +80,7 @@ export function DataPage() {
                 aria-label="Stop sign"
                 value={sign}
                 onChange={(event) => setPickedSign(event.target.value)}
-                className="h-8 rounded-lg border border-baseline bg-surface px-2 text-sm text-ink pointer-coarse:h-10"
+                className="h-8 rounded-lg border border-field bg-surface px-2 text-sm text-ink pointer-coarse:h-10"
               >
                 <option value="all">All stop signs</option>
                 {signs.map((one) => (
@@ -89,13 +90,7 @@ export function DataPage() {
                 ))}
               </select>
             )}
-            <nav aria-label="Sections of this page" className="hidden gap-3 text-sm font-medium md:flex">
-              {SECTIONS.map((section) => (
-                <a key={section.id} href={`#${section.id}`} className="text-ink-2 underline-offset-2 hover:text-ink hover:underline">
-                  {section.label}
-                </a>
-              ))}
-            </nav>
+            <PageNav sections={SECTIONS} label="Sections of this page" embedded />
           </div>
         </div>
       </div>

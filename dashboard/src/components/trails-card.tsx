@@ -466,7 +466,7 @@ function KindFilter({
  */
 function DayPicker({ value, min, max, thisYear, onChange }: { value: string; min: string; max?: string; thisYear: number | null; onChange: (day: string) => void }) {
   return (
-    <label className="relative inline-flex h-8 items-center gap-2 rounded-lg border border-baseline bg-surface px-3 text-sm text-ink pointer-coarse:h-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
+    <label className="relative inline-flex h-8 items-center gap-2 rounded-lg border border-field bg-surface px-3 text-sm text-ink pointer-coarse:h-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent">
       <CalendarDays className="size-4 text-ink-3" aria-hidden="true" />
       <span className="tabular-nums">{dayText(value, thisYear ?? Number(value.slice(0, 4)))}</span>
       <input

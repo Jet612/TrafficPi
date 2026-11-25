@@ -2077,9 +2077,8 @@ try {
   });
 
   await step("on a tablet held upright and on a narrow phone no page scrolls sideways, and the header keeps the words of the status", async () => {
-    // Live at 320 px is left out: its table of lines (crossings-card) is wider than that.
     const everyPage = [["/", "Live"], ["/review/", "Review"], ["/data/", "Data"], ["/setup/", "Setup"], ["/system/", "System"]];
-    for (const [width, pages] of [[768, everyPage], [320, everyPage.slice(1)]]) {
+    for (const [width, pages] of [[768, everyPage], [320, everyPage]]) {
       const smallContext = await browser.newContext({ viewport: { width, height: 800 }, storageState: await context.storageState(), hasTouch: true });
       try {
         const small = await smallContext.newPage();

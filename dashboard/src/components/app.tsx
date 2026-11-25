@@ -105,7 +105,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       <SignOutProblem />
       <DriftBanner />
       {/* On a phone the bottom padding keeps the last card clear of the bar of pages fixed under it. */}
-      <main id="main" className="mx-auto max-w-(--shell) px-4 pb-24 pt-4 sm:px-6 sm:pt-6 lg:pb-6">
+      <main id="main" className="mx-auto max-w-(--shell) px-4 pb-[calc(6rem+env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:pt-6 lg:pb-6">
         {children}
       </main>
     </div>
