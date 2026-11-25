@@ -293,14 +293,15 @@ export function ZoneEditor() {
           setOpen(isOpen);
           if (isOpen) setStillAt(Date.now());
         }}
-        className="group"
+        // A name of its own: the disclosure inside it turns its arrow by the plain one.
+        className="group/editor"
       >
         <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 rounded-xl px-5 py-4">
           <CardTitle>Lines and zones</CardTitle>
           <span className="inline-flex items-center gap-2 text-sm text-ink-2">
             {dirty && <span>unsaved changes</span>}
             {summary}
-            <ChevronRight className="size-4 transition-transform group-open:rotate-90" aria-hidden="true" />
+            <ChevronRight className="size-4 transition-transform group-open/editor:rotate-90" aria-hidden="true" />
           </span>
         </summary>
 
