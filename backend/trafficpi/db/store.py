@@ -13,6 +13,7 @@ from sqlalchemy import (
     ColumnElement,
     CursorResult,
     Engine,
+    Select,
     UnaryExpression,
     case,
     delete,
@@ -219,6 +220,15 @@ class Store:
         with self._sessions() as session, session.begin():
             yield session
 
+    def _plain_rows(self, query: Select[Any]) -> list[tuple[Any, ...]]:
+        """The rows of a query of columns, as the driver hands them over. For the questions that
+        return tens of thousands: SQLAlchemy's own rows take as long again as SQLite's work. Nothing
+        is converted on the way, so the query has to ask for numbers and text (no JSON columns)."""
+        with self._session() as s:
+            cursor = s.connection().execute(query).cursor
+            assert cursor is not None  # a SELECT always has one
+            return cast("list[tuple[Any, ...]]", cursor.fetchall())
+
     @contextmanager
     def transaction(self) -> Iterator[Session]:
         """One short transaction on this store's database, for a module that keeps tables of its own
@@ -333,8 +343,7 @@ class Store:
             .where(m.camera_id == self.camera_id, m.bucket_start >= start_s, m.bucket_start < end_s)
             .order_by(m.bucket_start, m.line_id, m.direction)
         )
-        with self._session() as s:
-            return [CountRow._make(row) for row in s.execute(query)]
+        return [CountRow._make(row) for row in self._plain_rows(query)]
 
     def quarter_counts(self, start_s: int, end_s: int) -> list[CountRow]:
         """Like :meth:`minute_counts`, with the minutes of each quarter of an hour added together
@@ -351,8 +360,7 @@ class Store:
             .group_by(quarter, m.line_id, m.direction, m.class_label)
             .order_by(quarter, m.line_id, m.direction)
         )
-        with self._session() as s:
-            return [CountRow._make(row) for row in s.execute(query)]
+        return [CountRow._make(row) for row in self._plain_rows(query)]
 
     def line_totals(self, start_s: int, end_s: int) -> dict[str, int]:
         """How many objects each counting line counted in the minutes in ``[start_s, end_s)``."""
@@ -540,8 +548,7 @@ class Store:
         )
         if sign is not None:
             query = query.where(Event.line_id == sign)
-        with self._session() as s:
-            return [StopStatRow._make(row) for row in s.execute(query)]
+        return [StopStatRow._make(row) for row in self._plain_rows(query)]
 
     def speed_rows(self, start_ms: int, end_ms: int, *, line: str | None = None) -> list[SpeedRow]:
         """Every count in ``[start_ms, end_ms)`` that has a measured speed (of one counting line, if
@@ -569,8 +576,7 @@ class Store:
         )
         if line is not None:
             query = query.where(Event.line_id == line)
-        with self._session() as s:
-            return [SpeedRow._make(row) for row in s.execute(query)]
+        return [SpeedRow._make(row) for row in self._plain_rows(query)]
 
     def current_calibration(self) -> str | None:
         """The name (``GroundCalibration.id``) of the speed calibration in the saved profile; None
@@ -848,8 +854,7 @@ class Store:
             .where(h.camera_id == self.camera_id, h.minute_start >= from_s, h.minute_start < to_s)
             .order_by(h.minute_start)
         )
-        with self._session() as s:
-            return [HealthRow._make(row) for row in s.execute(query)]
+        return [HealthRow._make(row) for row in self._plain_rows(query)]
 
     def delete_health_before(self, cutoff_s: int, *, limit: int = 2_000) -> int:
         """Delete up to ``limit`` minutes older than ``cutoff_s``; returns how many went."""
