@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { Skeleton } from "@/components/skeleton";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { ExportCard } from "@/components/export-card";
 import { SpeedStatsSection } from "@/components/speed-stats";
 import { StopHoursNote } from "@/components/stop-hours-note";
@@ -10,10 +12,11 @@ import { TrafficStatsSection } from "@/components/traffic-stats";
 import { TrailsCard } from "@/components/trails-card";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody } from "@/components/ui/card";
+import { StatusBadge } from "@/components/ui/status";
 import { Segmented } from "@/components/ui/segmented";
 import { api } from "@/lib/api";
 import { DATA_PERIODS, periodDays, periodText, totalOf, type DataPeriod } from "@/lib/data";
-import { usePersistentState, useRequest } from "@/lib/hooks";
+import { usePersistentState, useRequest, type RequestResult } from "@/lib/hooks";
 import { signLabel } from "@/lib/stops";
 
 const REFRESH_MS = 30_000;
@@ -101,6 +104,7 @@ export function DataPage() {
           Stop signs
         </h2>
         <StopHoursNote />
+        <Freshness request={stops} wantedKey={stopsKey} />
         {noSigns ? (
           <Card>
             <CardBody>
@@ -116,7 +120,7 @@ export function DataPage() {
         ) : stops.data !== null ? (
           <StopStatsSection stats={stops.data} period={period} profile={profile.data?.profile ?? null} busy={stopsBusy} />
         ) : (
-          <Loading what="The stop-sign numbers" failed={stops.error !== null} retry={stops.refresh} />
+          <Pending what="The stop-sign numbers" request={stops} className="min-h-[98rem] lg:min-h-[74rem]" />
         )}
       </section>
 
@@ -124,10 +128,11 @@ export function DataPage() {
         <h2 id="data-traffic-heading" className="text-xl font-semibold text-ink">
           Traffic
         </h2>
+        <Freshness request={traffic} wantedKey={trafficKey} />
         {traffic.data !== null ? (
           <TrafficStatsSection stats={traffic.data} busy={trafficBusy} />
         ) : (
-          <Loading what="The traffic numbers" failed={traffic.error !== null} retry={traffic.refresh} />
+          <Pending what="The traffic numbers" request={traffic} className="min-h-[80rem] lg:min-h-[48rem]" />
         )}
       </section>
 
@@ -135,10 +140,11 @@ export function DataPage() {
         <h2 id="data-speeds-heading" className="text-xl font-semibold text-ink">
           Speeds
         </h2>
+        <Freshness request={speeds} wantedKey={speedsKey} />
         {speeds.data !== null ? (
           <SpeedStatsSection stats={speeds.data} busy={speedsBusy} />
         ) : (
-          <Loading what="The speeds" failed={speeds.error !== null} retry={speeds.refresh} />
+          <Pending what="The speeds" request={speeds} className="min-h-[10rem]" />
         )}
       </section>
 
@@ -160,21 +166,34 @@ export function DataPage() {
   );
 }
 
-function Loading({ what, failed, retry }: { what: string; failed: boolean; retry: () => void }) {
+/** In place of a section's numbers: the room they will take while they are on their way, or that they did not come. */
+function Pending({ what, request, className }: { what: string; request: RequestResult<unknown>; className: string }) {
+  if (request.error === null) return <Skeleton what={what.toLowerCase()} className={className} />;
   return (
     <Card>
       <CardBody>
-        {failed ? (
-          <p className="text-sm text-ink-2">
-            {what} could not be loaded.{" "}
-            <Button size="sm" variant="ghost" onClick={retry}>
-              Try again
-            </Button>
-          </p>
-        ) : (
-          <p className="text-sm text-ink-2">Loading…</p>
-        )}
+        <LoadFailed what={what} retry={request.refresh} />
       </CardBody>
     </Card>
+  );
+}
+
+/** What is said over a section's numbers while they are not what was asked for, or cannot be renewed. Nothing while all is well. */
+function Freshness({ request, wantedKey }: { request: RequestResult<unknown>; wantedKey: string }) {
+  if (request.data === null || request.error === null) return null;
+  if (request.answeredKey === wantedKey) {
+    return (
+      <p>
+        <StaleNote error={request.error} updatedAt={request.updatedAt} />
+      </p>
+    );
+  }
+  return (
+    <p role="alert" data-testid="period-failed" className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <StatusBadge level="warning">The numbers for this choice could not be loaded. These are the ones from before it.</StatusBadge>
+      <Button size="sm" onClick={request.refresh}>
+        Try again
+      </Button>
+    </p>
   );
 }

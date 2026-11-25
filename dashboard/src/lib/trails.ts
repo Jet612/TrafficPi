@@ -8,6 +8,14 @@ export interface HourSpan {
   to: number;
 }
 
+/**
+ * Whether the paths that were fetched have to be fetched again: the same hours, on a day that has another number
+ * of trails by now. (Other hours are another request, which is made anyway.)
+ */
+export function pathsChanged(before: { key: string; total: number } | null, now: { key: string; total: number }): boolean {
+  return before !== null && before.key === now.key && before.total !== now.total;
+}
+
 export type TrailView = "paths" | "heat";
 
 export const sameSpan = (a: HourSpan, b: HourSpan): boolean => a.from === b.from && a.to === b.to;

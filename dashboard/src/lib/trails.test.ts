@@ -28,6 +28,7 @@ import {
   spanBetween,
   spanLabel,
   spanRange,
+  pathsChanged,
 } from "./trails";
 import type { TrailDay, TrailHour, TrailPath } from "./types";
 
@@ -309,5 +310,14 @@ describe("the lines and zones of a profile", () => {
     expect(scene.stopSigns).toEqual([
       { id: "elm", name: "Elm", approach: rectangle(0.15, 0.45, 0.5, 0.75), a: [0.5, 0.75], b: [0.5, 0.45], direction: -1 },
     ]);
+  });
+});
+
+describe("pathsChanged", () => {
+  it("asks for the same hours again only when the day has another number of trails", () => {
+    expect(pathsChanged(null, { key: "a", total: 3 })).toBe(false);
+    expect(pathsChanged({ key: "a", total: 3 }, { key: "a", total: 3 })).toBe(false);
+    expect(pathsChanged({ key: "a", total: 3 }, { key: "a", total: 4 })).toBe(true);
+    expect(pathsChanged({ key: "a", total: 3 }, { key: "b", total: 4 })).toBe(false); // another request, made anyway
   });
 });
