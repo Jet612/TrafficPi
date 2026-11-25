@@ -75,6 +75,10 @@ class CameraUnavailable(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class ServiceConfig:
+    """How the service paces itself. The defaults are what it runs with, but for
+    ``clean_up_on_thread``, which the command line turns on.
+    """
+
     metrics_every_s: float = 5.0  # how often CPU, memory and temperature are sampled
     recent_events: int = 30  # how many count events the live view remembers
     fps_smoothing: float = 0.1  # weight of the newest frame in the frame-rate average
@@ -144,6 +148,9 @@ class LiveState:
         updated_ms: int,
         fps: float,
     ) -> None:
+        """A frame has been worked on: its picture and its tracks are the newest, and the camera
+        works. Whoever waits for a frame is woken. ``updated_ms`` is when it was taken.
+        """
         snapshot = [_track_json(t) for t in tracks]
         with self._condition:
             self._frame_index = frame.index
@@ -157,6 +164,7 @@ class LiveState:
             self._condition.notify_all()
 
     def add_event(self, event: CountEvent, occurred_at_ms: int) -> None:
+        """Put a count at the head of the list that the live view shows."""
         with self._condition:
             self._events.appendleft(
                 {
@@ -212,6 +220,7 @@ class LiveState:
             self._profile_error = message
 
     def set_system(self, sample: SystemSample) -> None:
+        """Publish a reading of the machine."""
         now, since = (
             decode_throttled(sample.throttled) if sample.throttled is not None else ([], [])
         )
@@ -231,11 +240,13 @@ class LiveState:
             self._drift = dict(status)
 
     def set_camera_error(self, message: str) -> None:
+        """Say that the camera does not work, and why; the next frame takes it back."""
         with self._condition:
             self._camera_ok, self._camera_error = False, message
             self._condition.notify_all()
 
     def set_detector(self, name: str) -> None:
+        """The name of the model in use, told once at start."""
         with self._condition:
             self._detector = name
 
@@ -259,6 +270,9 @@ class LiveState:
             return ok, (self._fps if ok else 0.0)
 
     def snapshot(self) -> dict[str, Any]:
+        """All of it as plain data, ready to be sent as JSON. A camera that has been silent for too
+        long is said to be away, whatever the loop last said.
+        """
         with self._condition:
             camera_ok, camera_error, fps = self._camera_ok, self._camera_error, self._fps
             silent_s = time.monotonic() - self._last_frame_at
@@ -300,6 +314,9 @@ class LiveState:
 
 
 def _track_json(track: TrackUpdate) -> dict[str, Any]:
+    """A track as the live view gets it: the box in fractions of the picture, the velocity in
+    fractions a second, and the speed (metres a second) only if there is one.
+    """
     found = {
         "id": track.id,
         "label": track.label,
@@ -459,6 +476,9 @@ class VisionService:
         return width / height if width > 0 and height > 0 else DEFAULT_ASPECT
 
     def _apply(self, profile: Profile, version: int) -> None:
+        """Run on a profile from the next frame on. The tracks go on as they are; the rules start
+        afresh, and so does the speed meter unless the calibration is the same.
+        """
         compiled = compile_profile(profile, self._aspect())
         lines = compiled.counting_lines
         rules: list[Rule] = [CountingRule(lines)] if lines else []
@@ -561,6 +581,9 @@ class VisionService:
         self._write_health()
 
     def _loop(self, stop: StopRequest, max_frames: int | None) -> None:
+        """Frame after frame, until there is a stop, the source ends or ``max_frames`` is reached.
+        ``CameraUnavailable`` if the camera cannot be brought back.
+        """
         interval = 0.0  # smoothed time between frames; the frame rate is its inverse
         last = self._perf_counter()
         while not stop.requested and (max_frames is None or self.frames < max_frames):
@@ -662,6 +685,7 @@ class VisionService:
         done = threading.Event()
 
         def stop_it() -> None:
+            """Stop the source, on a thread that is left behind if it never returns."""
             try:
                 self.source.stop()
             except Exception as exc:  # reported below, from this thread
@@ -680,6 +704,7 @@ class VisionService:
             log.error("could not stop the camera cleanly", exc_info=outcome[0])
 
     def _give_up_if_hopeless(self, exc: BaseException) -> None:
+        """``CameraUnavailable`` if the camera has been away for ``camera_giveup_s``."""
         down_s = time.monotonic() - (self._camera_down_since or time.monotonic())
         if down_s > self.config.camera_giveup_s:
             raise CameraUnavailable(
@@ -687,6 +712,7 @@ class VisionService:
             ) from exc
 
     def _report_camera_failure(self, message: str, exc: BaseException) -> None:
+        """Say that the camera failed, in the journal and in the live state."""
         if self._camera_down_since is None:
             self._camera_down_since = time.monotonic()
         self._camera_failures += 1
@@ -790,6 +816,7 @@ class VisionService:
             return
 
         def work() -> None:
+            """Delete what had fallen due when this was begun."""
             if trails:
                 self._clean_up_trails()
             if evidence:
@@ -1021,6 +1048,7 @@ class VisionService:
             log.info("stop-sign judging has resumed")
 
     def _say_paused(self, now_ms: int) -> None:
+        """Say in the journal that judging is paused and, if it can be told, when it resumes."""
         try:
             change = next_change_ms(self._stop_hours, now_ms, self._stop_zone)
             when = (
@@ -1129,6 +1157,7 @@ class VisionService:
             log.exception("could not store the minute of health in progress")
 
     def _clean_up_health(self) -> None:
+        """Delete the minutes of health older than ``HEALTH_KEEP_DAYS``, a chunk at a time."""
         cutoff_s = self._clock.now_ms() // 1000 - HEALTH_KEEP_DAYS * 86_400
         try:
             while self.store.delete_health_before(cutoff_s, limit=2_000) == 2_000:

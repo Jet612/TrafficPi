@@ -26,6 +26,7 @@ SnapshotProvider = Callable[[], np.ndarray]
 
 
 def encode_jpeg(image_rgb: np.ndarray, quality: int = 75) -> bytes:
+    """An RGB picture as a JPEG; ``RuntimeError`` if it cannot be compressed."""
     ok, buffer = cv2.imencode(
         ".jpg", cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, quality]
     )
@@ -45,6 +46,9 @@ class PreviewEncoder:
         self._cached: bytes | None = None
 
     def jpeg_for(self, seq: int, image: np.ndarray) -> bytes:
+        """The frame with this sequence number as a JPEG; viewers that ask together wait for one
+        encoding.
+        """
         with self._lock:
             if seq != self._cached_seq or self._cached is None:
                 self._cached, self._cached_seq = encode_jpeg(image, self._quality), seq
@@ -101,6 +105,7 @@ def create_app(
 
     @app.get("/health")
     def health() -> dict[str, object]:
+        """How the service is, and what it has done since it started: for scripts and for people."""
         state = live.snapshot()
         return {
             "status": "ok" if state["camera"]["ok"] else "camera-offline",
@@ -123,15 +128,18 @@ def create_app(
 
     @app.get("/state")
     def state() -> dict[str, object]:
+        """Everything the live view shows, once; ``/live`` goes on sending the same."""
         return live.snapshot()
 
     @app.post("/reload")
     def reload() -> dict[str, bool]:
+        """Have the camera loop read the profile and the settings again, before its next frame."""
         service.request_reload()
         return {"requested": True}
 
     @app.get("/snapshot.jpg")
     def snapshot_jpg() -> Response:
+        """A still of what the camera sees; 503 if there is none."""
         try:
             image = snapshot() if snapshot is not None else live.latest_frame()[1]
         except Exception as exc:
@@ -142,6 +150,7 @@ def create_app(
 
     @app.get("/preview.mjpg")
     def preview() -> StreamingResponse:
+        """The camera's picture as a stream of JPEGs, which ends when the service stops."""
         return StreamingResponse(
             mjpeg_parts(live, encoder, fps=preview_fps, should_stop=app.state.stopping.is_set),
             media_type=f"multipart/x-mixed-replace; boundary={BOUNDARY}",
@@ -149,6 +158,9 @@ def create_app(
 
     @app.websocket("/live")
     async def live_socket(websocket: WebSocket) -> None:
+        """The live state whenever there is a new frame, at most ``live_hz`` times a second, and
+        about once a second when there is none.
+        """
         await websocket.accept()
         last_frame, last_sent = -2, 0.0
         try:
@@ -190,6 +202,7 @@ class ServerThread:
             self._server.run()
 
     def start(self, timeout: float = 10.0) -> None:
+        """Start the thread and wait until the server listens; ``RuntimeError`` if it does not."""
         self._thread.start()
         deadline = time.monotonic() + timeout
         while not self._server.started:
@@ -208,6 +221,7 @@ class ServerThread:
             stopping.set()
 
     def stop(self, timeout: float = 5.0) -> None:
+        """End the open streams and the server; wait up to ``timeout`` seconds for its thread."""
         self.begin_stopping()
         self._server.should_exit = True
         self._thread.join(timeout)

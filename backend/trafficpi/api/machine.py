@@ -19,6 +19,8 @@ from trafficpi.core.paths import evidence_dir
 
 
 class Usage(TypedDict):
+    """What ``data_usage`` finds; the API gives it out as ``DataUsage``."""
+
     database_mb: float
     evidence_mb: float
     backups_mb: float
@@ -27,12 +29,16 @@ class Usage(TypedDict):
 
 
 class BackupFound(TypedDict):
+    """What ``newest_backup`` finds; the API gives it out as ``BackupInfo``."""
+
     at_ms: int
     size_mb: float
     count: int
 
 
 class MemtestFound(TypedDict):
+    """What ``memtest_result`` finds; the API gives it out as ``MemoryTest``."""
+
     at_ms: int
     mb: int
     ok: bool
@@ -129,6 +135,7 @@ class TtlCache:
         self._value: Usage | None = None
 
     def usage(self, data_dir: Path) -> Usage:
+        """The sizes, as they were at most ``ttl_s`` ago."""
         now = self._clock()
         if self._value is None or now - self._at >= self._ttl:
             self._value = data_usage(data_dir)

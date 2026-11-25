@@ -100,6 +100,9 @@ def sun_day(label: int, latitude: float, longitude: float) -> SunDay:
     midnight_jd = label + _UNIX_EPOCH_JD  # 0h UT of the date the label names
 
     def at(minutes: float) -> tuple[float, float]:
+        """The declination and the equation of time, this many minutes after 0h UT of the label's
+        date.
+        """
         return _sun(midnight_jd + minutes / 1440.0)
 
     noon = 720.0 - 4.0 * longitude  # minutes after 0h UT; the equation of time moves it a little
@@ -114,6 +117,7 @@ def sun_day(label: int, latitude: float, longitude: float) -> SunDay:
         return SunDay(label, solar_noon_ms, None, None, "day")
 
     def event(rising: bool) -> int:
+        """When the sun rises or sets, in ms on a whole minute."""
         hour_angle = math.degrees(math.acos(cosine))
         minutes = noon - 4.0 * hour_angle if rising else noon + 4.0 * hour_angle
         for _ in range(2):  # the sun moves between noon and the event: look again where it is

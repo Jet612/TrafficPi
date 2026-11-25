@@ -36,11 +36,15 @@ class WallClock:
         self._measured_at = now
 
     def epoch_ms(self, monotonic_ns: int) -> int:
+        """UTC milliseconds of a sensor timestamp. The offset is measured again first if the last
+        measurement is older than ``refresh_s``.
+        """
         if self._monotonic_ns() - self._measured_at > self._refresh_ns:
             self._measure()
         return (monotonic_ns + self._offset_ns) // 1_000_000
 
     def now_ms(self) -> int:
+        """The wall clock as it is now, in UTC milliseconds."""
         return self._wall_ns() // 1_000_000
 
 

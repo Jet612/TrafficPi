@@ -69,6 +69,7 @@ class StopEvent(Event):
 
     @property
     def has_speed(self) -> bool:
+        """Whether any of its speeds in metres a second was measured."""
         return self.min_speed_ms >= 0 or self.max_speed_ms >= 0 or self.line_speed_ms >= 0
 
 
@@ -98,6 +99,8 @@ class StopSign:
 
 @dataclass(frozen=True, slots=True)
 class _Sample:
+    """Where a vehicle was at one moment, in the approach zone."""
+
     t_ns: int
     x: float  # the ground point, in units of the picture's height
     y: float
@@ -168,6 +171,7 @@ class _Extreme:
         self._kept: deque[tuple[int, float]] = deque()
 
     def restart(self, index: int, value: float) -> None:
+        """A new run, of this point alone."""
         self._kept.clear()
         self._kept.append((index, value))
 
@@ -184,6 +188,7 @@ class _Extreme:
 
     @property
     def first(self) -> float:
+        """The extreme of the run, which has at least one point."""
         return self._kept[0][1]
 
 
@@ -265,6 +270,9 @@ class StopSignRule:
         self._judged: set[tuple[int, str]] = set()  # each vehicle is judged once at each sign
 
     def update(self, timestamp_ns: int, tracks: Sequence[TrackUpdate]) -> list[Event]:
+        """One frame: take the points of the vehicles in an approach zone, and judge those that are
+        seen to have crossed the stop line the right way. Each is judged once at each sign.
+        """
         for track in tracks:
             if not track.confirmed:
                 continue
@@ -295,6 +303,9 @@ class StopSignRule:
         return events
 
     def forget(self, track_ids: Iterable[int]) -> None:
+        """Drop what is remembered about tracks that have ended; one that never crossed is not
+        judged.
+        """
         gone = set(track_ids)
         self._crossing.forget(gone)
         for key in [k for k in self._samples if k[0] in gone]:
@@ -303,6 +314,9 @@ class StopSignRule:
 
 
 def _judge(crossing: CountEvent, sign: StopSign, seen: list[_Sample]) -> StopEvent:
+    """What a vehicle did before it crossed, from the points seen of it in the approach zone (there
+    may be none). Speeds that could not be measured are -1 in the event.
+    """
     observed = (crossing.timestamp_ns - seen[0].t_ns) / 1e9 if seen else 0.0
     hold = longest_still(seen, sign) if seen else 0.0
     speed = slowest(seen, sign) if seen else None

@@ -81,6 +81,8 @@ def free_bytes(path: Path) -> int:
 
 @dataclass(frozen=True, slots=True)
 class RingFrame:
+    """A frame as it is kept in memory."""
+
     t_ns: int  # camera time
     jpeg: bytes  # BGR, compressed
     tracks: tuple[TrackUpdate, ...]  # what the tracker had in this frame, to box the vehicle in
@@ -94,6 +96,7 @@ class FrameRing:
         self._frames: deque[RingFrame] = deque()
 
     def add(self, frame: RingFrame) -> None:
+        """Keep a frame, and let go of those that are now too old."""
         self._frames.append(frame)
         while self._frames and frame.t_ns - self._frames[0].t_ns > self._span_ns:
             self._frames.popleft()
@@ -104,6 +107,7 @@ class FrameRing:
 
     @property
     def newest_ns(self) -> int | None:
+        """The camera's time of the newest frame; None if there is none yet."""
         return self._frames[-1].t_ns if self._frames else None
 
     def __len__(self) -> int:
@@ -115,6 +119,8 @@ class FrameRing:
 
 @dataclass(frozen=True, slots=True)
 class EvidenceJob:
+    """A pass that evidence is wanted of."""
+
     event_id: int
     track_id: int
     at_ns: int  # camera time at which the vehicle crossed the line
@@ -137,6 +143,11 @@ class EvidenceFiles:
 
 
 class EvidenceRecorder:
+    """Keeps the last seconds of frames, and makes a picture and a clip of each pass that is asked
+    for (see the module). ``feed``, ``request`` and ``poll`` are for the camera loop and never wait
+    for the work; ``close`` does.
+    """
+
     def __init__(
         self,
         data_dir: Path,
@@ -245,6 +256,9 @@ class EvidenceRecorder:
     # --- the recorder's own side ----------------------------------------------------------
 
     def _work(self) -> None:
+        """The first thread: take in what is waiting. It looks four times a second even if nothing
+        comes, because a job that is past its deadline is finished with the frames there are.
+        """
         while not self._closing:
             self._wake.wait(timeout=0.25)
             self._wake.clear()
@@ -331,6 +345,7 @@ class EvidenceRecorder:
         return True
 
     def _write(self, job: EvidenceJob, frames: list[RingFrame]) -> EvidenceFiles:
+        """Make the picture and the clip of one pass. Either can fail without the other."""
         if not frames:
             log.warning("evidence: no frames to show for event %d", job.event_id)
             return EvidenceFiles(job.event_id, None, None)
@@ -349,6 +364,9 @@ class EvidenceRecorder:
         )
 
     def _snapshot(self, job: EvidenceJob, frame: RingFrame, path: Path) -> bool:
+        """Write the picture of one frame; False if it could not be written. It has its own name
+        only once it is whole.
+        """
         image = _render(frame, job, [job.caption, "the moment it crossed the stop line"])
         temporary = path.with_name(path.stem + ".part.jpg")
         try:
@@ -363,7 +381,12 @@ class EvidenceRecorder:
             temporary.unlink(missing_ok=True)
 
     def _clip(self, job: EvidenceJob, frames: list[RingFrame], path: Path) -> bool:
+        """Write the clip; False if it could not be written. It has its own name only once it is
+        whole.
+        """
+
         def rendered() -> Iterator[np.ndarray]:
+            """The clip's pictures, with the seconds before or after the crossing on each."""
             for frame in frames:  # one at a time: a clip is never all in memory as pictures
                 seconds = (frame.t_ns - job.at_ns) / 1e9
                 yield _render(frame, job, [job.caption, f"{seconds:+.1f} s"])
@@ -386,6 +409,7 @@ class EvidenceRecorder:
 
 
 def _to_jpeg(image_rgb: np.ndarray) -> bytes:
+    """An RGB frame as it is kept in memory; ``RuntimeError`` if it cannot be compressed."""
     ok, buffer = cv2.imencode(
         ".jpg", cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, JPEG_QUALITY]
     )
@@ -506,6 +530,9 @@ def clean_up(
     removed_files = removed_bytes = 0
 
     def remove(file: _Found) -> None:
+        """Delete a file and count what it freed; one that cannot be deleted is logged and not
+        counted.
+        """
         nonlocal removed_files, removed_bytes
         try:
             Path(file.path).unlink()

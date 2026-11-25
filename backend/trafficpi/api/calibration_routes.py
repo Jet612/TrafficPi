@@ -127,10 +127,12 @@ def answer(body: CalibrationRequest) -> CalibrationAnswer:
 def build_router(
     get_ctx: Callable[[Request], ApiContext], require_user: Callable[..., str]
 ) -> APIRouter:
+    """The endpoint under ``/api/calibration``, for those who are logged in."""
     router = APIRouter(prefix="/api/calibration", dependencies=[Depends(require_user)])
 
     @router.post("/report", response_model=CalibrationAnswer)
     def report(body: CalibrationRequest) -> CalibrationAnswer:
+        """What follows from a calibration that need not be saved."""
         return answer(body)
 
     return router

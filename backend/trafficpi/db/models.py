@@ -23,10 +23,16 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
 class Base(DeclarativeBase):
+    """What every table's class derives from; the migrations are run against its ``metadata``."""
+
     pass
 
 
 class Camera(Base):
+    """A camera that other rows belong to. There is one, called ``default``, until there are
+    several.
+    """
+
     __tablename__ = "cameras"
 
     id: Mapped[str] = mapped_column(String, primary_key=True)
@@ -109,6 +115,8 @@ class HealthSample(Base):
 
 
 class User(Base):
+    """Someone who can log in. Only a hash of the password is kept."""
+
     __tablename__ = "users"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -118,6 +126,8 @@ class User(Base):
 
 
 class Setting(Base):
+    """One setting, as JSON. One that was never saved has no row: its default is the reader's."""
+
     __tablename__ = "settings"
 
     key: Mapped[str] = mapped_column(String, primary_key=True)

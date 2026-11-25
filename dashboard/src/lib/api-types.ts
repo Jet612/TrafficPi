@@ -13,7 +13,12 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
+        /**
+         * Login
+         * @description Set the session cookie for a name and its password. Too many failures are a 429, and a
+         *     503 says that as many logins as may be are being checked already. Neither the answer nor the
+         *     time it takes tells whether the name exists.
+         */
         post: operations["login_api_auth_login_post"];
         delete?: never;
         options?: never;
@@ -30,7 +35,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout */
+        /**
+         * Logout
+         * @description Take the session cookie away from this browser. Sessions are not kept here, so a copy of
+         *     the cookie would still hold until it expires or the password is changed.
+         */
         post: operations["logout_api_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -45,7 +54,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Me */
+        /**
+         * Me
+         * @description Who is logged in, and whether they may open the live stream from where they are.
+         */
         get: operations["me_api_auth_me_get"];
         put?: never;
         post?: never;
@@ -62,7 +74,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Auth State */
+        /**
+         * Auth State
+         * @description Whether anyone can log in yet; public, because the login page says so.
+         */
         get: operations["auth_state_api_auth_state_get"];
         put?: never;
         post?: never;
@@ -81,7 +96,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Report */
+        /**
+         * Report
+         * @description What follows from a calibration that need not be saved.
+         */
         post: operations["report_api_calibration_report_post"];
         delete?: never;
         options?: never;
@@ -96,7 +114,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Events */
+        /**
+         * Events
+         * @description Counts and stops, newest first; ``before_id`` pages on.
+         */
         get: operations["events_api_events_get"];
         put?: never;
         post?: never;
@@ -156,7 +177,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description Whether the service answers; public.
+         */
         get: operations["health_api_health_get"];
         put?: never;
         post?: never;
@@ -173,7 +197,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get State */
+        /**
+         * Get State
+         * @description The schedule, the recipients, what is missing, and the latest mails.
+         */
         get: operations["get_state_api_mail_get"];
         put?: never;
         post?: never;
@@ -191,10 +218,16 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put Key */
+        /**
+         * Put Key
+         * @description Keep the provider's key. The 422 for what cannot be one never repeats what was sent.
+         */
         put: operations["put_key_api_mail_key_put"];
         post?: never;
-        /** Delete Key */
+        /**
+         * Delete Key
+         * @description Forget the provider's key; none is no error.
+         */
         delete: operations["delete_key_api_mail_key_delete"];
         options?: never;
         head?: never;
@@ -208,7 +241,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Preview */
+        /**
+         * Preview
+         * @description The mail as it would be made now, for the past 24 hours; nothing is sent.
+         */
         get: operations["preview_api_mail_preview_get"];
         put?: never;
         post?: never;
@@ -227,7 +263,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Add Recipient */
+        /**
+         * Add Recipient
+         * @description Add an address; one that is on the list already stays as it is. A full list is a 409.
+         */
         post: operations["add_recipient_api_mail_recipients_post"];
         delete?: never;
         options?: never;
@@ -245,7 +284,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remove Recipient */
+        /**
+         * Remove Recipient
+         * @description Take a recipient off the list; a 404 if there is no such recipient.
+         */
         delete: operations["remove_recipient_api_mail_recipients__recipient_id__delete"];
         options?: never;
         head?: never;
@@ -261,7 +303,11 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Send Test */
+        /**
+         * Send Test
+         * @description Send a test mail to one recipient now, and wait for what becomes of it. Tests that come
+         *     too fast are a 429 that says when to try again.
+         */
         post: operations["send_test_api_mail_recipients__recipient_id__test_post"];
         delete?: never;
         options?: never;
@@ -277,7 +323,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Put Schedule */
+        /**
+         * Put Schedule
+         * @description Save the schedule. One that makes no sense is a 422 that says why.
+         */
         put: operations["put_schedule_api_mail_schedule_put"];
         post?: never;
         delete?: never;
@@ -293,7 +342,12 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Preview */
+        /**
+         * Preview
+         * @description The camera's picture as a stream, for as long as the login holds and the service runs. It
+         *     is refused to viewers who come through Cloudflare, unless the owner allows it, and when
+         *     ``MAX_PREVIEWS`` are watching.
+         */
         get: operations["preview_api_preview_mjpg_get"];
         put?: never;
         post?: never;
@@ -310,9 +364,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Profile */
+        /**
+         * Get Profile
+         * @description The saved profile; for one that cannot be read, an empty one and the reason.
+         */
         get: operations["get_profile_api_profile_get"];
-        /** Put Profile */
+        /**
+         * Put Profile
+         * @description Save the profile over the one there is, and tell the vision service to read it.
+         */
         put: operations["put_profile_api_profile_put"];
         post?: never;
         delete?: never;
@@ -368,7 +428,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Reference */
+        /**
+         * Get Reference
+         * @description The picture that the profile is drawn on; a 404 until one is kept.
+         */
         get: operations["get_reference_api_profile_reference_jpg_get"];
         put?: never;
         post?: never;
@@ -385,9 +448,17 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Settings */
+        /**
+         * Get Settings
+         * @description Everything on the Setup page, with the default for what was never saved or cannot be
+         *     used.
+         */
         get: operations["get_settings_api_settings_get"];
-        /** Put Settings */
+        /**
+         * Put Settings
+         * @description Save every setting at once, and tell the vision service to read them (if it cannot be
+         *     reached they are saved all the same).
+         */
         put: operations["put_settings_api_settings_put"];
         post?: never;
         delete?: never;
@@ -403,7 +474,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Snapshot */
+        /**
+         * Snapshot
+         * @description A still of what the camera sees now; a 503 if the vision service does not give one.
+         */
         get: operations["snapshot_api_snapshot_jpg_get"];
         put?: never;
         post?: never;
@@ -420,7 +494,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Stats Series */
+        /**
+         * Stats Series
+         * @description The vehicles counted in each minute, hour or local day of a range. The finer the bucket,
+         *     the shorter the range may be.
+         */
         get: operations["stats_series_api_stats_series_get"];
         put?: never;
         post?: never;
@@ -479,7 +557,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Stats Today */
+        /**
+         * Stats Today
+         * @description The vehicles counted on this local day so far.
+         */
         get: operations["stats_today_api_stats_today_get"];
         put?: never;
         post?: never;
@@ -517,7 +598,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Status */
+        /**
+         * Status
+         * @description How the two services, the disk and the backups are. A vision service that does not answer
+         *     is told as ``unreachable``, not as an error.
+         */
         get: operations["status_api_status_get"];
         put?: never;
         post?: never;
@@ -558,9 +643,15 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get State */
+        /**
+         * Get State
+         * @description When stop signs are judged, as it is saved, and what that means now.
+         */
         get: operations["get_state_api_stops_hours_get"];
-        /** Put State */
+        /**
+         * Put State
+         * @description Save when stop signs are judged, and tell the vision service to read it.
+         */
         put: operations["put_state_api_stops_hours_put"];
         post?: never;
         delete?: never;
@@ -578,7 +669,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Check */
+        /**
+         * Check
+         * @description What a setting that is not saved would mean now.
+         */
         post: operations["check_api_stops_hours_check_post"];
         delete?: never;
         options?: never;
@@ -673,7 +767,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** System History View */
+        /**
+         * System History View
+         * @description How the machine was over the past ``hours`` hours, 30 days at most.
+         */
         get: operations["system_history_view_api_system_history_get"];
         put?: never;
         post?: never;
@@ -743,12 +840,18 @@ export interface components {
             /** Model */
             model?: string | null;
         };
-        /** AuthState */
+        /**
+         * AuthState
+         * @description The answer of ``GET /api/auth/state``, which needs no login.
+         */
         AuthState: {
             /** Configured */
             configured: boolean;
         };
-        /** BackupInfo */
+        /**
+         * BackupInfo
+         * @description The newest backup in the data directory's own folder, in ``StatusResponse``.
+         */
         BackupInfo: {
             /** At Ms */
             at_ms: number;
@@ -757,7 +860,10 @@ export interface components {
             /** Size Mb */
             size_mb: number;
         };
-        /** CalibrationAnswer */
+        /**
+         * CalibrationAnswer
+         * @description The answer of ``POST /api/calibration/report``: the report, or why there is none.
+         */
         CalibrationAnswer: {
             /** Ok */
             ok: boolean;
@@ -833,7 +939,10 @@ export interface components {
                 number
             ];
         };
-        /** CalibrationProbeResult */
+        /**
+         * CalibrationProbeResult
+         * @description What the calibration is at a place that was asked about, in ``CalibrationReport``.
+         */
         CalibrationProbeResult: {
             /** Believed */
             believed: boolean;
@@ -848,7 +957,10 @@ export interface components {
             /** Metres Per Pixel Along */
             metres_per_pixel_along: number | null;
         };
-        /** CalibrationReport */
+        /**
+         * CalibrationReport
+         * @description What follows from a calibration, in ``CalibrationAnswer``.
+         */
         CalibrationReport: {
             /** Centre Error Pct */
             centre_error_pct: number | null;
@@ -926,7 +1038,10 @@ export interface components {
             /** Evidence Mb */
             evidence_mb: number;
         };
-        /** DayOutcomes */
+        /**
+         * DayOutcomes
+         * @description The passes on one local day, in ``StopStats``.
+         */
         DayOutcomes: {
             /** Date */
             date: string;
@@ -942,7 +1057,10 @@ export interface components {
             /** T */
             t: number;
         };
-        /** DiskStatus */
+        /**
+         * DiskStatus
+         * @description The disk that the data is on, in ``StatusResponse`` (a gigabyte is 10^9 bytes).
+         */
         DiskStatus: {
             /** Free Gb */
             free_gb: number;
@@ -951,7 +1069,10 @@ export interface components {
             /** Used Percent */
             used_percent: number;
         };
-        /** EventOut */
+        /**
+         * EventOut
+         * @description A count or a stop in the answer of ``GET /api/events``; null for what it does not have.
+         */
         EventOut: {
             /** Direction */
             direction: number | null;
@@ -1041,7 +1162,10 @@ export interface components {
             /** Throttled */
             throttled: number;
         };
-        /** HealthSummary */
+        /**
+         * HealthSummary
+         * @description The whole period in a few figures, in ``SystemHistory``.
+         */
         HealthSummary: {
             /** Camera Up Percent */
             camera_up_percent?: number | null;
@@ -1054,7 +1178,10 @@ export interface components {
             /** Under Voltage Minutes */
             under_voltage_minutes: number;
         };
-        /** HourCount */
+        /**
+         * HourCount
+         * @description The vehicles counted in one hour of today, in ``TodaySummary``.
+         */
         HourCount: {
             /** Count */
             count: number;
@@ -1063,7 +1190,10 @@ export interface components {
             /** T */
             t: number;
         };
-        /** HourOutcomes */
+        /**
+         * HourOutcomes
+         * @description The passes in one hour of the day, in ``StopStats``.
+         */
         HourOutcomes: {
             /** Did Not Stop */
             did_not_stop: number;
@@ -1076,7 +1206,10 @@ export interface components {
             /** Stopped */
             stopped: number;
         };
-        /** KindOutcomes */
+        /**
+         * KindOutcomes
+         * @description The passes of one kind of vehicle, in ``StopStats``.
+         */
         KindOutcomes: {
             /** Did Not Stop */
             did_not_stop: number;
@@ -1089,14 +1222,20 @@ export interface components {
             /** Stopped */
             stopped: number;
         };
-        /** LineDirections */
+        /**
+         * LineDirections
+         * @description The vehicles one counting line counted in one bucket, in ``SeriesPoint``.
+         */
         LineDirections: {
             /** Forward */
             forward: number;
             /** Reverse */
             reverse: number;
         };
-        /** LineTotals */
+        /**
+         * LineTotals
+         * @description The vehicles one counting line counted, in ``TodaySummary`` and ``TrafficStats``.
+         */
         LineTotals: {
             /** By Class */
             by_class: {
@@ -1111,14 +1250,20 @@ export interface components {
             /** Reverse */
             reverse: number;
         };
-        /** LoginRequest */
+        /**
+         * LoginRequest
+         * @description The body of ``POST /api/auth/login``.
+         */
         LoginRequest: {
             /** Password */
             password: string;
             /** Username */
             username: string;
         };
-        /** MailAddressBody */
+        /**
+         * MailAddressBody
+         * @description The body of ``POST /api/mail/recipients``.
+         */
         MailAddressBody: {
             /** Address */
             address: string;
@@ -1134,7 +1279,10 @@ export interface components {
              */
             key: string;
         };
-        /** MailPreview */
+        /**
+         * MailPreview
+         * @description The answer of ``GET /api/mail/preview``: the mail as it would be made now.
+         */
         MailPreview: {
             /** Html */
             html: string;
@@ -1143,7 +1291,10 @@ export interface components {
             /** Text */
             text: string;
         };
-        /** MailRecipientOut */
+        /**
+         * MailRecipientOut
+         * @description Someone who gets the daily email, in ``MailState``.
+         */
         MailRecipientOut: {
             /** Added At */
             added_at: number;
@@ -1210,7 +1361,11 @@ export interface components {
             /** Subject */
             subject: string;
         };
-        /** MailState */
+        /**
+         * MailState
+         * @description Everything about the daily email: the answer of ``GET /api/mail``, and of each change under
+         *     it.
+         */
         MailState: {
             /** Key Set */
             key_set: boolean;
@@ -1235,14 +1390,20 @@ export interface components {
              */
             transport: "resend" | "file";
         };
-        /** MailTestResult */
+        /**
+         * MailTestResult
+         * @description The answer of ``POST /api/mail/recipients/{recipient_id}/test``.
+         */
         MailTestResult: {
             /** Detail */
             detail: string;
             /** Ok */
             ok: boolean;
         };
-        /** Me */
+        /**
+         * Me
+         * @description The answer of ``GET /api/auth/me``: who is logged in, and what they may watch from here.
+         */
         Me: {
             /**
              * Live Video
@@ -1315,7 +1476,10 @@ export interface components {
             problem: string | null;
             profile: components["schemas"]["Profile"] | null;
         };
-        /** ProfileOut */
+        /**
+         * ProfileOut
+         * @description The answer of ``GET /api/profile``: the profile as it is saved.
+         */
         ProfileOut: {
             /** Problem */
             problem: string | null;
@@ -1325,14 +1489,20 @@ export interface components {
             /** Version */
             version: number;
         };
-        /** ProfileSaved */
+        /**
+         * ProfileSaved
+         * @description The answer of ``PUT /api/profile``, whose body is the profile itself.
+         */
         ProfileSaved: {
             /** Version */
             version: number;
             /** Vision Notified */
             vision_notified: boolean;
         };
-        /** ReferenceSaved */
+        /**
+         * ReferenceSaved
+         * @description The answer of ``POST /api/profile/reference``.
+         */
         ReferenceSaved: {
             /** Reference At */
             reference_at: number;
@@ -1345,7 +1515,10 @@ export interface components {
             /** State */
             state: ("confirmed" | "false_positive") | null;
         };
-        /** SeriesPoint */
+        /**
+         * SeriesPoint
+         * @description A minute, an hour or a local day in the answer of ``GET /api/stats/series``.
+         */
         SeriesPoint: {
             /** By Class */
             by_class: {
@@ -1399,7 +1572,10 @@ export interface components {
              */
             units: "mph" | "kmh";
         };
-        /** SignOutcomes */
+        /**
+         * SignOutcomes
+         * @description The passes at one stop sign, in ``StopStats``; the id is empty for events that have none.
+         */
         SignOutcomes: {
             /** Did Not Stop */
             did_not_stop: number;
@@ -1412,7 +1588,10 @@ export interface components {
             /** Stopped */
             stopped: number;
         };
-        /** SpeedBin */
+        /**
+         * SpeedBin
+         * @description One bar of the histogram, in ``SpeedStats``.
+         */
         SpeedBin: {
             /** Count */
             count: number;
@@ -1421,7 +1600,10 @@ export interface components {
             /** Low */
             low: number;
         };
-        /** SpeedDay */
+        /**
+         * SpeedDay
+         * @description The speeds on one local day, in ``SpeedStats``.
+         */
         SpeedDay: {
             /** Count */
             count: number;
@@ -1468,7 +1650,10 @@ export interface components {
             /** Slowest */
             slowest: number;
         };
-        /** SpeedHour */
+        /**
+         * SpeedHour
+         * @description The speeds in one hour of the day, in ``SpeedStats``.
+         */
         SpeedHour: {
             /** Count */
             count: number;
@@ -1479,13 +1664,19 @@ export interface components {
             /** P85 */
             p85: number | null;
         };
-        /** SpeedKind */
+        /**
+         * SpeedKind
+         * @description The speeds of one kind of vehicle, in ``SpeedStats``.
+         */
         SpeedKind: {
             figures: components["schemas"]["SpeedFigures"] | null;
             /** Label */
             label: string;
         };
-        /** SpeedLine */
+        /**
+         * SpeedLine
+         * @description The speeds at one counting line, in ``SpeedStats``.
+         */
         SpeedLine: {
             /** Counted */
             counted: number;
@@ -1537,7 +1728,10 @@ export interface components {
              */
             units: "mph" | "kmh";
         };
-        /** StatusResponse */
+        /**
+         * StatusResponse
+         * @description The answer of ``GET /api/status``: how the services and the machine are now.
+         */
         StatusResponse: {
             /** Api Uptime S */
             api_uptime_s: number;
@@ -1619,7 +1813,10 @@ export interface components {
             /** Vision Notified */
             vision_notified: boolean;
         };
-        /** StopHoursState */
+        /**
+         * StopHoursState
+         * @description The answer of ``GET /api/stops/hours``: what is saved, and what it means now.
+         */
         StopHoursState: {
             config: components["schemas"]["StopHoursConfig"];
             status: components["schemas"]["StopHoursStatus"];
@@ -1684,7 +1881,10 @@ export interface components {
             /** T */
             t: number;
         };
-        /** StopReviews */
+        /**
+         * StopReviews
+         * @description What people have made of the passes of the period, in ``StopStats``.
+         */
         StopReviews: {
             /** Confirmed */
             confirmed: number;
@@ -1781,7 +1981,10 @@ export interface components {
              */
             units: "mph" | "kmh";
         };
-        /** StopSummary */
+        /**
+         * StopSummary
+         * @description The answer of ``GET /api/stops/summary``: the stop events of a range, by their outcome.
+         */
         StopSummary: {
             /** From Ms */
             from_ms: number;
@@ -1825,7 +2028,10 @@ export interface components {
             /** Unreviewed */
             unreviewed: number;
         };
-        /** SystemHistory */
+        /**
+         * SystemHistory
+         * @description The answer of ``GET /api/system/history``: how the machine was.
+         */
         SystemHistory: {
             /** Bucket S */
             bucket_s: number;
@@ -1865,7 +2071,10 @@ export interface components {
              */
             throttled_since_boot: string[];
         };
-        /** TodaySummary */
+        /**
+         * TodaySummary
+         * @description The answer of ``GET /api/stats/today``: the vehicles counted on this local day so far.
+         */
         TodaySummary: {
             /** By Class */
             by_class: {
@@ -1884,7 +2093,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** TrafficDay */
+        /**
+         * TrafficDay
+         * @description The vehicles counted on one local day, in ``TrafficStats``.
+         */
         TrafficDay: {
             /** By Class */
             by_class: {
@@ -1897,7 +2109,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** TrafficHour */
+        /**
+         * TrafficHour
+         * @description The vehicles counted in one hour of the day, in ``TrafficStats``.
+         */
         TrafficHour: {
             /** By Class */
             by_class: {
@@ -1940,7 +2155,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** TrafficWeekday */
+        /**
+         * TrafficWeekday
+         * @description The vehicles counted on one day of the week, in ``TrafficStats``.
+         */
         TrafficWeekday: {
             /** Total */
             total: number;
@@ -1965,7 +2183,10 @@ export interface components {
             /** Total */
             total: number;
         };
-        /** TrailHour */
+        /**
+         * TrailHour
+         * @description The trails that began in one hour of a day, in ``TrailDay``.
+         */
         TrailHour: {
             /** By Kind */
             by_kind: {
@@ -1980,7 +2201,10 @@ export interface components {
             /** T */
             t: number;
         };
-        /** TrailPath */
+        /**
+         * TrailPath
+         * @description One trail, in ``TrailPaths``.
+         */
         TrailPath: {
             /** Ended At */
             ended_at: number;
@@ -1995,7 +2219,10 @@ export interface components {
             /** Y */
             y: number[];
         };
-        /** TrailPaths */
+        /**
+         * TrailPaths
+         * @description The answer of ``GET /api/trails``: the paths of the trails that began in a range.
+         */
         TrailPaths: {
             /** From Ms */
             from_ms: number;
@@ -2023,7 +2250,11 @@ export interface components {
             /** Error Type */
             type: string;
         };
-        /** VisionStatus */
+        /**
+         * VisionStatus
+         * @description What the vision service says of itself, in ``StatusResponse``; null for what it does not say,
+         *     which is everything while it is ``unreachable``.
+         */
         VisionStatus: {
             /** @default {} */
             accelerator: components["schemas"]["AcceleratorStatus"];
@@ -2050,7 +2281,10 @@ export interface components {
             /** Uptime S */
             uptime_s?: number | null;
         };
-        /** WeekdayOutcomes */
+        /**
+         * WeekdayOutcomes
+         * @description The passes on one day of the week, in ``StopStats``.
+         */
         WeekdayOutcomes: {
             /** Did Not Stop */
             did_not_stop: number;

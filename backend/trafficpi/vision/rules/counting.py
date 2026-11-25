@@ -39,6 +39,8 @@ class CountingLine:
 
 @dataclass(slots=True)
 class _Memory:
+    """What is known of one track at one line."""
+
     side: int = 0  # +1 or -1: the side the object is on; 0: not known yet
     anchor: Point = (0.0, 0.0)  # the last point seen clearly on that side
     pending_side: int = 0  # a different side seen recently, not yet persistent
@@ -60,6 +62,9 @@ class CountingRule:
         self._memory: dict[tuple[int, str], _Memory] = {}
 
     def update(self, timestamp_ns: int, tracks: Sequence[TrackUpdate]) -> list[Event]:
+        """One frame: an event for each crossing that is certain by now (``persistence`` frames
+        after it).
+        """
         events: list[Event] = []
         for track in tracks:
             for cfg in self.lines:
@@ -119,6 +124,7 @@ class CountingRule:
         return side
 
     def forget(self, track_ids: Iterable[int]) -> None:
+        """Drop what is remembered about tracks that have ended."""
         gone = set(track_ids)
         for key in [k for k in self._memory if k[0] in gone]:
             del self._memory[key]

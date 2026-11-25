@@ -26,6 +26,8 @@ def normalize_origin(origin: str) -> str:
 
 @dataclass(frozen=True, slots=True)
 class ApiSettings:
+    """How the service is set up. What is not given is the environment's, or else a default."""
+
     data_dir: Path = field(default_factory=default_data_dir)
     vision_url: str = field(
         default_factory=lambda: os.environ.get("TRAFFICPI_VISION_URL", "http://127.0.0.1:8001")
@@ -76,10 +78,12 @@ class ApiSettings:
 
     @property
     def db_path(self) -> Path:
+        """The database's file."""
         return self.data_dir / "trafficpi.db"
 
     @property
     def secret_path(self) -> Path:
+        """The key that signs the session cookies: a file of its own."""
         return self.data_dir / "secret.key"
 
     @property

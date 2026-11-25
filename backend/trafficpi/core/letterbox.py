@@ -30,6 +30,9 @@ class Letterbox:
 
     @classmethod
     def fit(cls, src_w: int, src_h: int, dst_w: int, dst_h: int) -> Letterbox:
+        """Where a picture of this size goes in this canvas, in pixels; ``ValueError`` if a size is
+        not positive. However narrow the picture, it keeps at least one pixel each way.
+        """
         if min(src_w, src_h, dst_w, dst_h) <= 0:
             raise ValueError("all sizes must be positive")
         scale = min(dst_w / src_w, dst_h / src_h)
@@ -70,6 +73,9 @@ class Letterbox:
         return out
 
     def _scaled(self, image: np.ndarray) -> np.ndarray:
+        """The picture at the size it has in the canvas: the same array, not a copy, if it is that
+        size already. ``ValueError`` if it is not the size this letterbox was made for.
+        """
         if image.shape[:2] != (self.src_h, self.src_w):
             raise ValueError(
                 f"expected a {self.src_w}x{self.src_h} image, got {image.shape[1]}x{image.shape[0]}"
@@ -84,9 +90,11 @@ class Letterbox:
         """Map a box (fractions of the canvas) to fractions of the source image, clipped to 0-1."""
 
         def fx(v: float) -> float:
+            """A fraction of the canvas's width as one of the picture's, clipped."""
             return min(1.0, max(0.0, (v * self.dst_w - self.pad_x) / self.new_w))
 
         def fy(v: float) -> float:
+            """A fraction of the canvas's height as one of the picture's, clipped."""
             return min(1.0, max(0.0, (v * self.dst_h - self.pad_y) / self.new_h))
 
         return fx(x0), fy(y0), fx(x1), fy(y1)

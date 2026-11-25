@@ -80,6 +80,7 @@ def day_by_the_hour(store: Store, tz: ZoneInfo, day: date) -> dict[str, Any]:
 
 
 def check_range(from_ms: int, to_ms: int, limit: int) -> None:
+    """``BadTrailQuery`` if the range or the limit is not one that can be answered."""
     if from_ms < 0 or to_ms > MAX_MS:
         raise BadTrailQuery("that time is out of range")
     if to_ms <= from_ms:
@@ -120,6 +121,9 @@ def paths(
 
 
 def _decode_all(rows: Sequence[TrailRow]) -> list[dict[str, Any]]:
+    """The trails with their paths unpacked. A damaged one is left out, and the log says how many
+    were.
+    """
     out: list[dict[str, Any]] = []
     damaged = 0
     for row in rows:

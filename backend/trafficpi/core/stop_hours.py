@@ -60,6 +60,7 @@ def parse_clock(text: str) -> int:
 
 
 def format_clock(minutes: int) -> str:
+    """``parse_clock`` the other way round: minutes after midnight as ``HH:MM``."""
     return f"{minutes // 60:02d}:{minutes % 60:02d}"
 
 
@@ -82,6 +83,7 @@ class TimeRange:
 
     @property
     def through_midnight(self) -> bool:
+        """Whether it ends on the day after the one it belongs to."""
         return self.end < self.start
 
 
@@ -90,6 +92,10 @@ DEFAULT_RANGES = (TimeRange(7 * 60, 19 * 60),)
 
 @dataclass(frozen=True, slots=True)
 class StopHours:
+    """Both limits, and what each needs, which is kept while the limit is off. ``ValueError`` if it
+    is made with values that cannot work; its message is a sentence the dashboard shows.
+    """
+
     daylight: bool = False  # limit 1: judge only from before sunrise to after sunset
     latitude: float | None = None  # the camera's place, north positive; kept while the limit is off
     longitude: float | None = None  # and east positive
@@ -150,6 +156,9 @@ def daylight_window(hours: StopHours, label: int) -> tuple[int, int] | None:
 
 
 def _in_daylight(hours: StopHours, at_ms: int) -> bool:
+    """Whether the instant is between sunrise and sunset with their margins, or under a midnight
+    sun. True without a place: a limit that cannot work turns no pass away.
+    """
     if hours.latitude is None or hours.longitude is None:
         return True
     label = solar_day_label(at_ms, hours.longitude)
@@ -163,6 +172,9 @@ def _in_daylight(hours: StopHours, at_ms: int) -> bool:
 
 
 def _in_hours(hours: StopHours, at_ms: int, tz: tzinfo) -> bool:
+    """Whether the camera's clock is in one of the ranges on one of the days. The hours of a range
+    after midnight count with the day before, the one it starts on.
+    """
     local = datetime.fromtimestamp(at_ms / 1000, tz)
     second = local.hour * 3600 + local.minute * 60 + local.second
     today = local.weekday()
@@ -326,6 +338,7 @@ def describe_hours(hours: StopHours) -> str:
 
 
 def _read_ranges(stored: Any) -> tuple[TimeRange, ...] | None:
+    """The stored ranges; None if there are none or too many, or if any of them cannot be used."""
     if not isinstance(stored, list) or not 1 <= len(stored) <= MAX_RANGES:
         return None
     ranges: list[TimeRange] = []
@@ -340,6 +353,7 @@ def _read_ranges(stored: Any) -> tuple[TimeRange, ...] | None:
 
 
 def _read_days(stored: Any) -> frozenset[int]:
+    """The stored days of the week; every day if there are none, or any of them is not a day."""
     usable = (
         isinstance(stored, list)
         and len(stored) > 0
@@ -355,6 +369,7 @@ def read_stop_hours(get: Callable[[str, Any], Any]) -> StopHours:
     value therefore judges more passes, never fewer."""
 
     def number(key: str, low: float, high: float) -> float | None:
+        """A stored number within these limits, or None."""
         value = get(key, None)
         usable = (
             isinstance(value, int | float)
@@ -365,6 +380,7 @@ def read_stop_hours(get: Callable[[str, Any], Any]) -> StopHours:
         return float(value) if usable else None
 
     def margin(key: str) -> int:
+        """A stored margin in whole minutes, or the default."""
         value = get(key, DEFAULT_MARGIN_MIN)
         usable = (
             isinstance(value, int)
@@ -390,4 +406,5 @@ def read_stop_hours(get: Callable[[str, Any], Any]) -> StopHours:
 
 
 def ranges_as_stored(ranges: tuple[TimeRange, ...]) -> list[dict[str, str]]:
+    """The ranges as the settings table keeps them, for ``_read_ranges`` to read back."""
     return [{"start": format_clock(r.start), "end": format_clock(r.end)} for r in ranges]

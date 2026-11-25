@@ -29,6 +29,10 @@ MAX_STEP = 30.0  # longest Kalman time step, in frame periods
 
 @dataclass(frozen=True, slots=True)
 class TrackerConfig:
+    """What it takes for a detection to belong to a track, and for a track to live. Scores and
+    overlaps are from 0 to 1.
+    """
+
     high_score: float = 0.5  # detections at or above this may start tracks and take part in pass 1
     low_score: float = 0.1  # weaker detections may still extend an existing track (pass 2)
     match_iou: float = 0.2  # minimum overlap for a pass-1 match
@@ -83,11 +87,14 @@ class TrackUpdate:
 
     @property
     def center(self) -> Point:
+        """The middle of the box."""
         return (self.box[0] + self.box[2]) / 2, (self.box[1] + self.box[3]) / 2
 
 
 @dataclass(frozen=True, slots=True)
 class TrackerResult:
+    """What one frame did to the tracks."""
+
     tracks: list[TrackUpdate]  # tracks matched in this frame
     ended: list[int]  # ids of tracks dropped in this frame
 
@@ -104,6 +111,10 @@ class KalmanBoxFilter:
         self._h = np.eye(4, 8)
 
     def initiate(self, measurement: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """The state and its uncertainty for an object seen once: where it is, and not known to
+        move. A state is the four measured values followed by how much each changes in a frame
+        period.
+        """
         h = max(float(measurement[3]), MIN_HEIGHT)
         mean = np.concatenate([measurement, np.zeros(4)])
         std = np.array([2 * self._wp * h] * 2 + [1e-2] + [2 * self._wp * h])
@@ -113,6 +124,7 @@ class KalmanBoxFilter:
     def predict(
         self, mean: np.ndarray, cov: np.ndarray, dt: float
     ) -> tuple[np.ndarray, np.ndarray]:
+        """Where the object will be ``dt`` frame periods on, and how much less sure that is."""
         h = max(float(mean[3]), MIN_HEIGHT)
         std = [self._wp * h, self._wp * h, 1e-2, self._wp * h]
         std_v = [self._wv * h, self._wv * h, 1e-5, self._wv * h]
@@ -122,6 +134,7 @@ class KalmanBoxFilter:
         return motion @ mean, motion @ cov @ motion.T + noise
 
     def project(self, mean: np.ndarray, cov: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """What a measurement is expected to be, and how far off it may be."""
         h = max(float(mean[3]), MIN_HEIGHT)
         noise = np.diag(np.square([self._wp * h, self._wp * h, 1e-1, self._wp * h]))
         return self._h @ mean, self._h @ cov @ self._h.T + noise
@@ -129,6 +142,7 @@ class KalmanBoxFilter:
     def update(
         self, mean: np.ndarray, cov: np.ndarray, measurement: np.ndarray
     ) -> tuple[np.ndarray, np.ndarray]:
+        """The state after a measurement that belongs to it."""
         projected_mean, projected_cov = self.project(mean, cov)
         gain = np.linalg.solve(projected_cov, self._h @ cov).T
         new_mean = mean + gain @ (measurement - projected_mean)
@@ -137,12 +151,14 @@ class KalmanBoxFilter:
 
 
 def to_xyah(box: Box) -> np.ndarray:
+    """A box as the filter measures it: centre x, centre y, width over height, height."""
     x0, y0, x1, y1 = box
     w, h = x1 - x0, max(y1 - y0, MIN_HEIGHT)
     return np.array([x0 + w / 2, y0 + h / 2, w / h, h])
 
 
 def to_box(state: np.ndarray) -> Box:
+    """The box of a filter's state, or of a measurement."""
     cx, cy, aspect, h = (float(v) for v in state[:4])
     h = max(h, 0.0)
     w = aspect * h
@@ -182,6 +198,8 @@ class _State(Enum):
 
 
 class _Track:
+    """One object that is being followed, whether or not it was seen in the last frame."""
+
     def __init__(self, track_id: int, det: Detection, timestamp_ns: int, kf: KalmanBoxFilter):
         self.id = track_id
         self.mean, self.cov = kf.initiate(to_xyah((det.x0, det.y0, det.x1, det.y1)))
@@ -193,16 +211,22 @@ class _Track:
 
     @property
     def box(self) -> Box:
+        """Where the filter has it now."""
         return to_box(self.mean)
 
     @property
     def class_id(self) -> int:
+        """The class with the highest sum of scores so far, so that one odd frame does not change
+        it.
+        """
         return max(self.class_scores, key=lambda c: self.class_scores[c])
 
     def predict(self, kf: KalmanBoxFilter, dt: float) -> None:
+        """Move it on by ``dt`` frame periods."""
         self.mean, self.cov = kf.predict(self.mean, self.cov, dt)
 
     def update(self, det: Detection, timestamp_ns: int, kf: KalmanBoxFilter) -> None:
+        """Take a detection that was matched to it."""
         self.mean, self.cov = kf.update(
             self.mean, self.cov, to_xyah((det.x0, det.y0, det.x1, det.y1))
         )
@@ -241,6 +265,9 @@ class ByteTracker:
         self._last_ns: int | None = None
 
     def update(self, timestamp_ns: int, detections: Sequence[Detection]) -> TrackerResult:
+        """Match one frame's detections with the tracks. Frames come in the order they were taken;
+        one that is no later than the last is taken to be at the same time.
+        """
         cfg = self.config
         dt = 0.0
         if self._last_ns is not None:
@@ -301,6 +328,7 @@ class ByteTracker:
         return TrackerResult([self._output(t, timestamp_ns) for t in matched], ended)
 
     def _output(self, track: _Track, timestamp_ns: int) -> TrackUpdate:
+        """A track as the rules see it: its velocity is in a second, not in a frame period."""
         fps = self.config.nominal_fps
         return TrackUpdate(
             id=track.id,

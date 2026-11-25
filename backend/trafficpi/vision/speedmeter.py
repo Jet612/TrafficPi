@@ -33,6 +33,8 @@ from trafficpi.vision.tracker import TrackUpdate
 
 @dataclass(frozen=True, slots=True)
 class MeterConfig:
+    """What a speed is measured over, and what it takes to be believed."""
+
     window_s: float = 1.0  # the speed is the one over the last this many seconds
     min_span_s: float = 0.6  # at least this much of it must have been seen
     min_points: int = 5
@@ -50,6 +52,8 @@ class MeterConfig:
 
 @dataclass(frozen=True, slots=True)
 class _Seen:
+    """Where a vehicle was at one moment."""
+
     t: float  # seconds
     x: float  # metres across the rectangle
     y: float  # metres along it
@@ -91,6 +95,7 @@ class SpeedMeter:
         return [self._measure(t, track) for track in tracks]
 
     def forget(self, track_ids: Iterable[int]) -> None:
+        """Drop the history of tracks that have ended."""
         for track_id in track_ids:
             self._seen.pop(track_id, None)
 
@@ -100,6 +105,9 @@ class SpeedMeter:
         return len(self._seen)
 
     def _measure(self, t: float, track: TrackUpdate) -> TrackUpdate:
+        """One track with its place on the road and, if one can be believed, its speed. ``t`` is the
+        camera's time in seconds.
+        """
         cfg = self.config
         u, v = track.ground_point
         on_road = self.calibration.to_ground((u, v))
@@ -116,6 +124,7 @@ class SpeedMeter:
         return replace(track, ground=on_road, speed_ms=self._speed(history))
 
     def _speed(self, history: deque[_Seen]) -> float | None:
+        """The speed in metres a second over the newest points, or None (the module says when)."""
         cfg = self.config
         newest = history[-1].t
         window = [p for p in history if newest - p.t <= cfg.window_s]

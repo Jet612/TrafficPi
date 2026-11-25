@@ -33,6 +33,8 @@ log = logging.getLogger(__name__)
 
 @dataclass(frozen=True, slots=True)
 class CompiledProfile:
+    """A profile as the pipeline uses it."""
+
     counting_lines: list[CountingLine]
     detection_filter: DetectionFilter | None  # None: no zones, every detection is looked at
     stop_signs: list[StopSign]
@@ -86,6 +88,9 @@ def calibration(config: CalibrationConfig | None) -> GroundCalibration | None:
 
 
 def compile_profile(profile: Profile, aspect: float = DEFAULT_ASPECT) -> CompiledProfile:
+    """What the pipeline runs on for a profile. ``aspect`` is the picture's width over its height,
+    which the stop signs need.
+    """
     include = tuple(zone.polygon() for zone in profile.detection_zones)
     exclude = tuple(zone.polygon() for zone in profile.exclusion_zones)
     return CompiledProfile(
@@ -102,4 +107,5 @@ def parse_compiled_profile(document: Any, aspect: float = DEFAULT_ASPECT) -> Com
 
 
 def load_compiled_profile(path: Path, aspect: float = DEFAULT_ASPECT) -> CompiledProfile:
+    """A profile file, compiled; ``ProfileError`` if it cannot be read or is not usable."""
     return compile_profile(load_profile_file(path), aspect)

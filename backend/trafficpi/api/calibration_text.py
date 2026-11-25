@@ -36,6 +36,7 @@ def places_of(profile: Profile) -> list[tuple[str, str, CalibrationProbe]]:
     ``(what it is called, its kind, the question)``."""
 
     def middle(a: tuple[float, float], b: tuple[float, float]) -> tuple[float, float]:
+        """The point half way between two others."""
         return ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
 
     places: list[tuple[str, str, CalibrationProbe]] = []
@@ -68,6 +69,7 @@ def _format(
     report: CalibrationReport,
     places: list[tuple[str, str, CalibrationProbe]],
 ) -> str:
+    """The lines of the text: the rectangle, the known distances, then the places."""
     lines = [
         f"Speed calibration {report.id}",
         f"  a rectangle {_length(config.width_m)} across the road (corner 1 to corner 2) by "

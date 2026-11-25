@@ -29,6 +29,8 @@ _THROTTLE_SINCE_BOOT = {
 
 @dataclass(frozen=True, slots=True)
 class Summary:
+    """Some values in a few figures, in the unit of the values."""
+
     count: int
     mean: float
     p50: float
@@ -47,6 +49,7 @@ def percentile(sorted_values: Sequence[float], q: float) -> float:
 
 
 def summarize(values: Sequence[float]) -> Summary:
+    """The figures of some values; all zero if there are none."""
     if not values:
         return Summary(0, 0.0, 0.0, 0.0, 0.0)
     ordered = sorted(values)
@@ -75,6 +78,7 @@ class _Series:
         self.reservoir: list[float] = []
 
     def add(self, value: float, capacity: int, rng: random.Random) -> None:
+        """Take a value. ``capacity`` is how many are kept for the percentiles."""
         self.count += 1
         self.total += value
         self.max = value if self.count == 1 else max(self.max, value)
@@ -95,12 +99,15 @@ class StageStats:
         self._rng = random.Random(0)  # fixed seed: the same run reports the same percentiles
 
     def add(self, stage: str, ms: float) -> None:
+        """Note how long a stage took once."""
         self._series.setdefault(stage, _Series()).add(ms, self._capacity, self._rng)
 
     def stages(self) -> list[str]:
+        """The stages that were noted, in the order they first were."""
         return list(self._series)
 
     def summary(self, stage: str) -> Summary:
+        """The figures of one stage, in milliseconds; all zero if it was never noted."""
         series = self._series.get(stage)
         if series is None or series.count == 0:
             return Summary(0, 0.0, 0.0, 0.0, 0.0)
@@ -114,6 +121,7 @@ class StageStats:
         )
 
     def clear(self) -> None:
+        """Forget everything, to start a new window."""
         self._series.clear()
 
 
@@ -125,6 +133,7 @@ def decode_throttled(value: int) -> tuple[list[str], list[str]]:
 
 
 def soc_temperature_c() -> float | None:
+    """The chip's temperature in degrees Celsius; None if it cannot be read."""
     try:
         return int(THERMAL_ZONE.read_text()) / 1000
     except (OSError, ValueError):
@@ -144,6 +153,8 @@ def read_throttled() -> int | None:
 
 @dataclass(frozen=True, slots=True)
 class SystemSample:
+    """What the machine was doing at one time; None is what could not be read."""
+
     process_cores: float  # CPU used by this process, in cores (1.0 = one core fully busy)
     total_percent: float  # CPU used by the whole machine, 0-100 across all cores
     rss_mb: float
@@ -160,6 +171,7 @@ class SystemSampler:
         psutil.cpu_percent(None)
 
     def sample(self) -> SystemSample:
+        """Take a reading now. It starts ``vcgencmd``, so it is not for every frame."""
         return SystemSample(
             process_cores=self._process.cpu_percent(None) / 100,
             total_percent=psutil.cpu_percent(None),

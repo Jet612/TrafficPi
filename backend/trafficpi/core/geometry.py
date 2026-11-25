@@ -28,6 +28,7 @@ class Line:
 
     @property
     def length(self) -> float:
+        """How long it is, in the frame's fractions: x and y are each a share of their own side."""
         return math.hypot(self.b[0] - self.a[0], self.b[1] - self.a[1])
 
     def signed_distance(self, p: Point) -> float:
@@ -108,6 +109,7 @@ class Polygon:
         return inside
 
     def bounds(self) -> tuple[float, float, float, float]:
+        """The upright box just around it: ``(x0, y0, x1, y1)``."""
         xs = [p[0] for p in self.points]
         ys = [p[1] for p in self.points]
         return min(xs), min(ys), max(xs), max(ys)
@@ -166,6 +168,7 @@ def _segments_touch(a: Point, b: Point, c: Point, d: Point) -> bool:
 
 
 def _on_segment(a: Point, b: Point, p: Point, eps: float = 1e-12) -> bool:
+    """Whether ``p`` is on the segment ``a-b``, its ends included; ``eps`` is only for rounding."""
     if abs(cross(a, b, p)) > eps:
         return False
     return (

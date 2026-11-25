@@ -26,12 +26,14 @@ _hasher = PasswordHasher()  # argon2id with the library's current recommended pa
 
 
 def hash_password(password: str) -> str:
+    """The hash of a new password, to be stored; ``ValueError`` if the password is too short."""
     if len(password) < MIN_PASSWORD_LENGTH:
         raise ValueError(f"password must be at least {MIN_PASSWORD_LENGTH} characters")
     return _hasher.hash(password)
 
 
 def verify_password(password_hash: str, password: str) -> bool:
+    """Whether a hash is of this password; a hash that cannot be read is of none."""
     try:
         return _hasher.verify(password_hash, password)
     except (VerificationError, InvalidHashError):
@@ -69,6 +71,10 @@ def load_or_create_secret(path: Path) -> str:
 
 
 class Session(NamedTuple):
+    """What a token says. Whether it still holds is seen by comparing ``stamp`` with the user's
+    hash.
+    """
+
     username: str
     stamp: str  # the password fingerprint (:func:`password_stamp`) the session was made with
 
@@ -81,6 +87,7 @@ class SessionSigner:
         self.max_age_s = max_age_s
 
     def issue(self, username: str, stamp: str) -> str:
+        """A token for a session that begins now."""
         return self._serializer.dumps({"u": username, "s": stamp})
 
     def read(self, token: str | None) -> Session | None:
@@ -149,10 +156,12 @@ class LoginThrottle:
         return len(recent) if recent else 0
 
     def blocked(self, *keys: str) -> bool:
+        """Whether any of the keys has failed as often as it may."""
         with self._lock:
             return any(self._count(key) >= self._attempts for key in keys)
 
     def retry_after_s(self, *keys: str) -> int:
+        """How long until the next try makes sense, in whole seconds: 1 at least, blocked or not."""
         with self._lock:
             waits = []
             for key in keys:
@@ -190,6 +199,7 @@ class LoginThrottle:
                 del self._failures[key]
 
     def clear(self, *keys: str) -> None:
+        """Forget the failures of these keys, after a login that worked."""
         with self._lock:
             for key in keys:
                 self._failures.pop(key, None)
@@ -213,6 +223,7 @@ class HashingSlots:
 
     @contextmanager
     def take(self) -> Iterator[None]:
+        """Hold a slot for as long as the block runs; ``Busy``, without waiting, if none is free."""
         if not self._free.acquire(blocking=False):
             raise Busy
         try:

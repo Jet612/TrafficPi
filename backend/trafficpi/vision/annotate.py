@@ -48,6 +48,8 @@ BANNER_SHADE = 0.55  # how much of the picture's light the strip behind a banner
 
 @dataclass(slots=True)
 class AnnotateReport:
+    """What annotating a clip came to: the files that were written, and the events in it."""
+
     frames_written: int = 0
     stills: list[Path] = field(default_factory=list)
     events: list[CountEvent] = field(default_factory=list)

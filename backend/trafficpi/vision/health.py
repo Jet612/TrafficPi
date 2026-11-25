@@ -20,6 +20,8 @@ SLOWED_DOWN = 0b1110  # capped, throttled or at the soft limit: the board is hol
 
 
 class HealthRow(NamedTuple):
+    """How the machine was in one minute, as it is stored."""
+
     minute_start: int  # seconds since the epoch, on a minute
     temp_c_max: float | None  # the hottest reading in the minute
     cpu_percent: float | None  # the whole machine, mean
@@ -52,6 +54,9 @@ class _Minute:
         camera_ok: bool,
         throttled: int | None,
     ) -> None:
+        """Take one reading. What could not be read is None and left out; the frame rate counts only
+        while the camera works.
+        """
         self.samples += 1
         if temp_c is not None:
             self.temp_max = temp_c if self.temp_max is None else max(self.temp_max, temp_c)
@@ -66,6 +71,7 @@ class _Minute:
             self.throttled |= throttled & THROTTLE_NOW_BITS
 
     def row(self) -> HealthRow:
+        """The minute as it is stored, from the readings so far."""
         return HealthRow(
             minute_start=self.minute_start,
             temp_c_max=None if self.temp_max is None else round(self.temp_max, 1),

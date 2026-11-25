@@ -23,14 +23,17 @@ class Detection:
 
     @property
     def width(self) -> float:
+        """As a fraction of the frame's width."""
         return self.x1 - self.x0
 
     @property
     def height(self) -> float:
+        """As a fraction of the frame's height."""
         return self.y1 - self.y0
 
     @property
     def center(self) -> tuple[float, float]:
+        """The middle of the box, in fractions of the frame."""
         return (self.x0 + self.x1) / 2, (self.y0 + self.y1) / 2
 
     @property

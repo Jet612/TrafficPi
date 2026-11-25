@@ -57,6 +57,7 @@ def make_mailer(settings: ApiSettings) -> Mailer:
 
 
 def _state(ctx: ApiContext) -> MailState:
+    """Everything about the daily email at once, which is what all changes to it answer with."""
     status = ctx.mail_service.status()
     schedule = ctx.mail.get_schedule()
     return MailState(
@@ -88,17 +89,21 @@ def _state(ctx: ApiContext) -> MailState:
 def build_router(
     get_ctx: Callable[[Request], ApiContext], require_user: Callable[..., str]
 ) -> APIRouter:
+    """The endpoints under ``/api/mail``, for those who are logged in."""
     router = APIRouter(prefix="/api/mail", dependencies=[Depends(require_user)])
 
     def ctx_of(request: Request) -> ApiContext:
+        """The application's context."""
         return get_ctx(request)
 
     @router.get("", response_model=MailState)
     def get_state(request: Request) -> MailState:
+        """The schedule, the recipients, what is missing, and the latest mails."""
         return _state(ctx_of(request))
 
     @router.put("/schedule", response_model=MailState)
     def put_schedule(body: MailScheduleBody, request: Request) -> MailState:
+        """Save the schedule. One that makes no sense is a 422 that says why."""
         ctx = ctx_of(request)
         try:
             schedule = MailSchedule(
@@ -117,6 +122,7 @@ def build_router(
 
     @router.post("/recipients", response_model=MailState)
     def add_recipient(body: MailAddressBody, request: Request) -> MailState:
+        """Add an address; one that is on the list already stays as it is. A full list is a 409."""
         ctx = ctx_of(request)
         try:
             address = clean_address(body.address)
@@ -133,6 +139,7 @@ def build_router(
 
     @router.delete("/recipients/{recipient_id}", response_model=MailState)
     def remove_recipient(recipient_id: int, request: Request) -> MailState:
+        """Take a recipient off the list; a 404 if there is no such recipient."""
         ctx = ctx_of(request)
         if not ctx.mail.remove_recipient(recipient_id):
             raise HTTPException(status_code=404, detail="no such recipient")
@@ -140,6 +147,9 @@ def build_router(
 
     @router.post("/recipients/{recipient_id}/test", response_model=MailTestResult)
     def send_test(recipient_id: int, request: Request) -> MailTestResult | JSONResponse:
+        """Send a test mail to one recipient now, and wait for what becomes of it. Tests that come
+        too fast are a 429 that says when to try again.
+        """
         ctx = ctx_of(request)
         try:
             outcome = ctx.mail_service.send_test(recipient_id)
@@ -158,6 +168,7 @@ def build_router(
 
     @router.put("/key", response_model=MailState)
     def put_key(body: MailKeyBody, request: Request) -> MailState:
+        """Keep the provider's key. The 422 for what cannot be one never repeats what was sent."""
         ctx = ctx_of(request)
         try:
             key = clean_key(body.key.get_secret_value())
@@ -169,6 +180,7 @@ def build_router(
 
     @router.delete("/key", response_model=MailState)
     def delete_key(request: Request) -> MailState:
+        """Forget the provider's key; none is no error."""
         ctx = ctx_of(request)
         clear_key(ctx.settings.mail_key_path)
         log.info("the email provider's key was removed")
@@ -176,6 +188,7 @@ def build_router(
 
     @router.get("/preview", response_model=MailPreview)
     def preview(request: Request) -> MailPreview:
+        """The mail as it would be made now, for the past 24 hours; nothing is sent."""
         digest = ctx_of(request).mail_service.preview()
         return MailPreview(subject=digest.subject, text=digest.text, html=digest.html)
 

@@ -69,13 +69,17 @@ class FrameSource(Protocol):
         """(width, height) of ``Frame.image``."""
         ...
 
-    def start(self) -> None: ...
+    def start(self) -> None:
+        """Open the source, which may have been stopped before."""
+        ...
 
     def read(self) -> Frame:
         """Block until the next frame is available; raises ``EndOfStream`` when a recording ends."""
         ...
 
-    def stop(self) -> None: ...
+    def stop(self) -> None:
+        """Close the source. It is also called for one that could not be started."""
+        ...
 
 
 class PiCameraSource:
@@ -100,6 +104,7 @@ class PiCameraSource:
         self.stop()
 
     def _controls(self) -> dict[str, Any]:
+        """The settings as controls for libcamera."""
         from libcamera import controls
 
         s = self.settings
@@ -124,6 +129,9 @@ class PiCameraSource:
         return result
 
     def start(self) -> None:
+        """Open the camera and let it run. If that fails nothing is left open, so that it can be
+        tried again.
+        """
         from picamera2 import Picamera2
 
         s = self.settings
@@ -167,6 +175,7 @@ class PiCameraSource:
         }
 
     def read(self) -> Frame:
+        """The freshest frame; ``RuntimeError`` if none comes for ``READ_TIMEOUT_S``."""
         picam2 = self._require_started()
         try:
             request = picam2.capture_request(wait=READ_TIMEOUT_S)
@@ -211,11 +220,13 @@ class PiCameraSource:
         self._encoder = encoder
 
     def stop_recording(self) -> None:
+        """Finish the clip; nothing happens if none is being recorded."""
         if self._encoder is not None:
             self._require_started().stop_encoder(self._encoder)
             self._encoder = None
 
     def stop(self) -> None:
+        """Finish a clip that is being recorded and close the camera, if it is open."""
         if self._picam2 is None:
             return
         self.stop_recording()
@@ -259,6 +270,9 @@ class VideoFileSource:
         self.stop()
 
     def start(self) -> None:
+        """Open the file; ``RuntimeError`` if it cannot be read. ``fps`` and ``frame_count`` hold
+        from here on.
+        """
         import cv2
 
         capture = cv2.VideoCapture(str(self.path))
@@ -269,6 +283,7 @@ class VideoFileSource:
         self.frame_count = int(capture.get(cv2.CAP_PROP_FRAME_COUNT))
 
     def read(self) -> Frame:
+        """The next frame, scaled to ``frame_size``; ``EndOfStream`` after the last one."""
         import cv2
 
         if self._capture is None:
@@ -292,6 +307,7 @@ class VideoFileSource:
         self._capture.set(cv2.CAP_PROP_POS_FRAMES, 0)
 
     def stop(self) -> None:
+        """Close the file, if it is open."""
         if self._capture is not None:
             self._capture.release()
             self._capture = None
@@ -322,14 +338,19 @@ class RealtimeLoopSource:
 
     @property
     def frame_size(self) -> tuple[int, int]:
+        """The size of the video's frames."""
         return self.video.frame_size
 
     def start(self) -> None:
+        """Open the video; its first frame is due now."""
         self.video.start()
         self._started_ns = self._monotonic_ns()
         self._first_ts = None
 
     def read(self) -> Frame:
+        """The next frame, when it is due; after the last one the first again, unless ``loop`` is
+        off.
+        """
         try:
             frame = self.video.read()
         except EndOfStream:
@@ -346,4 +367,5 @@ class RealtimeLoopSource:
         return frame
 
     def stop(self) -> None:
+        """Close the video."""
         self.video.stop()

@@ -42,6 +42,7 @@ class WindowReport:
 
     @property
     def fps(self) -> float:
+        """Frames a second over the window."""
         return self.frames / self.elapsed_s if self.elapsed_s > 0 else 0.0
 
 
@@ -58,10 +59,12 @@ class RunReport:
 
     @property
     def fps(self) -> float:
+        """Frames a second over the whole run; 0 until it has ended."""
         return self.frames / self.elapsed_s if self.elapsed_s > 0 else 0.0
 
 
 def _one_at_a_time(source: FrameSource, detector: Detector) -> Produced:
+    """Each frame, worked on before the next is read; it ends with the recording."""
     while True:
         t0 = time.perf_counter()
         try:
@@ -75,9 +78,13 @@ def _one_at_a_time(source: FrameSource, detector: Detector) -> Produced:
 
 
 def _working_ahead(source: FrameSource, detector: StreamDetector) -> Produced:
+    """Each frame of a recording, with more of them read and sent meanwhile. The time a frame was
+    waited for is kept until that frame comes back.
+    """
     waits: deque[float] = deque()
 
     def frames() -> Iterator[Frame]:
+        """The recording's frames, with how long each took to read noted in ``waits``."""
         while True:
             t0 = time.perf_counter()
             try:
@@ -160,6 +167,9 @@ def _measure(
     report_every: float,
     stop: StopRequest | None,
 ) -> RunReport:
+    """The loop of ``run`` and ``run_ahead``: it measures what each frame took, reports now and
+    then, and ends at the end of the time, of the frames, at a stop, or at Ctrl-C.
+    """
     report = RunReport()
     window = StageStats()
     window_frames = window_skipped = 0

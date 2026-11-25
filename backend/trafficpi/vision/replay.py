@@ -26,6 +26,8 @@ from trafficpi.vision.zones import DetectionFilter
 
 @dataclass(slots=True)
 class ReplayResult:
+    """What a recording came to, frame by frame and in all."""
+
     header: dict[str, Any]
     timestamps_ns: list[int]  # one per logged frame
     results: list[EngineResult]  # one per logged frame
@@ -36,6 +38,7 @@ class ReplayResult:
 
     @property
     def duration_s(self) -> float:
+        """From the first frame to the last, by the camera's clock; 0 if there are not two."""
         if len(self.timestamps_ns) < 2:
             return 0.0
         return (self.timestamps_ns[-1] - self.timestamps_ns[0]) / 1e9

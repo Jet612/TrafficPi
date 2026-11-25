@@ -35,6 +35,9 @@ def create_db_engine(path: Path | str, *, echo: bool = False) -> Engine:
 
     @event.listens_for(engine, "connect")
     def _configure(dbapi_connection: DBAPIConnection, _record: ConnectionPoolEntry) -> None:
+        """Set up a new connection: all of these but WAL mode are the connection's own, not the
+        file's.
+        """
         cursor = dbapi_connection.cursor()
         if not in_memory:
             cursor.execute("PRAGMA journal_mode=WAL")

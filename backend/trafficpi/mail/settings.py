@@ -148,6 +148,7 @@ class MailSchedule:
 
     @property
     def sender(self) -> str:
+        """The ``From`` value of the mails."""
         return format_sender(self.sender_name, self.sender_address)
 
 
@@ -193,4 +194,5 @@ def write_key(path: Path, key: str) -> None:
 
 
 def clear_key(path: Path) -> None:
+    """Delete the key; it is no error if there is none."""
     path.unlink(missing_ok=True)

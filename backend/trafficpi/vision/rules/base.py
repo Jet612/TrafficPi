@@ -41,6 +41,7 @@ class CountEvent(Event):
 
     @property
     def has_speed(self) -> bool:
+        """Whether a speed was measured as it crossed."""
         return self.speed_ms is not None
 
 
@@ -51,7 +52,9 @@ class Rule(Protocol):
     be tested and replayed anywhere.
     """
 
-    def update(self, timestamp_ns: int, tracks: Sequence[TrackUpdate]) -> list[Event]: ...
+    def update(self, timestamp_ns: int, tracks: Sequence[TrackUpdate]) -> list[Event]:
+        """One frame: the tracks that were matched in it, and the events that follow."""
+        ...
 
     def forget(self, track_ids: Iterable[int]) -> None:
         """Drop what is remembered about tracks that no longer exist."""

@@ -40,6 +40,9 @@ class BodyLimit:
         self.larger = dict(larger or {})
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """One request, with its body counted. What is not HTTP, like the live socket, goes straight
+        through.
+        """
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
@@ -54,6 +57,7 @@ class BodyLimit:
         refused = False  # the 413 has been sent in place of the application's answer
 
         async def counted_receive() -> Message:
+            """The next piece of the body; ``BodyTooLarge`` once they are more than the limit."""
             nonlocal received, exceeded
             message = await receive()
             if message["type"] == "http.request":
@@ -64,6 +68,7 @@ class BodyLimit:
             return message
 
         async def guarded_send(message: Message) -> None:
+            """Pass the answer on, or the 413 in its place if the body went over the limit."""
             nonlocal refused
             if refused:
                 return  # the rest of an answer that has been replaced
@@ -81,6 +86,7 @@ class BodyLimit:
 
 
 def _declared_length(scope: Scope) -> int | None:
+    """The length that the request says its body has; None if it says none."""
     for name, value in scope["headers"]:
         if name == b"content-length":
             try:
@@ -91,6 +97,7 @@ def _declared_length(scope: Scope) -> int | None:
 
 
 async def _refuse(send: Send) -> None:
+    """Answer with the 413, and end the connection."""
     await send(
         {
             "type": "http.response.start",
