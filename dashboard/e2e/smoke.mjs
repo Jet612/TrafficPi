@@ -2672,6 +2672,7 @@ try {
   await step("an edit made while a save is on its way stays, as an unsaved change", async () => {
     await openEditor();
     const before = await listRows().count();
+    const zones = (await stored()).detection_zones.length;
     const slow = async (route) => {
       if (route.request().method() === "PUT") await new Promise((resolve) => setTimeout(resolve, 1500));
       await route.continue();
@@ -2683,10 +2684,10 @@ try {
     await page.getByText(/Saved as version \d+/).waitFor();
     await page.unroute(profileUrl, slow);
     assert.equal(await listRows().count(), before + 2, "both are still drawn");
-    assert.equal((await stored()).detection_zones.length, 0, "the zone was not part of what was saved");
+    assert.equal((await stored()).detection_zones.length, zones, "the zone was not part of what was saved");
     assert.equal(await saveButton().isEnabled(), true, "so it is there to save");
     await saveButton().click();
-    await eventually(async () => assert.equal((await stored()).detection_zones.length, 1), "and it saves");
+    await eventually(async () => assert.equal((await stored()).detection_zones.length, zones + 1), "and it saves");
 
     // the same in a form: a box filled in while the form is being saved keeps what was typed
     const form = page.getByRole("form", { name: "Settings" });

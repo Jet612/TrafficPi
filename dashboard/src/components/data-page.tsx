@@ -120,7 +120,7 @@ export function DataPage() {
         ) : stops.data !== null ? (
           <StopStatsSection stats={stops.data} period={period} profile={profile.data?.profile ?? null} busy={stopsBusy} />
         ) : (
-          <Pending what="The stop-sign numbers" request={stops} className="min-h-[98rem] lg:min-h-[74rem]" />
+          <Pending what="The stop-sign numbers" request={stops} className="min-h-[178rem] lg:min-h-[114rem]" />
         )}
       </section>
 
@@ -132,7 +132,7 @@ export function DataPage() {
         {traffic.data !== null ? (
           <TrafficStatsSection stats={traffic.data} busy={trafficBusy} />
         ) : (
-          <Pending what="The traffic numbers" request={traffic} className="min-h-[80rem] lg:min-h-[48rem]" />
+          <Pending what="The traffic numbers" request={traffic} className="min-h-[105rem] lg:min-h-[72rem]" />
         )}
       </section>
 
@@ -144,7 +144,7 @@ export function DataPage() {
         {speeds.data !== null ? (
           <SpeedStatsSection stats={speeds.data} busy={speedsBusy} />
         ) : (
-          <Pending what="The speeds" request={speeds} className="min-h-[10rem]" />
+          <Pending what="The speeds" request={speeds} className="min-h-[13rem] lg:min-h-[8rem]" />
         )}
       </section>
 

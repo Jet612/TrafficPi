@@ -288,7 +288,7 @@ export function TrailsCard() {
             <LoadFailed what="The trails" retry={dayRequest.refresh} />
           ) : (
             // The room the toolbar, the row of hours and the picture will take.
-            <div role="status" aria-busy="true" className="pt-[17rem] sm:pt-44">
+            <div role="status" aria-busy="true" className="pt-[37rem] sm:pt-60">
               <div className="grid aspect-video animate-pulse place-items-center rounded-lg bg-sunken text-sm text-ink-2 motion-reduce:animate-none">Loading…</div>
             </div>
           )
