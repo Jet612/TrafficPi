@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
+  atText,
   formatAgo,
   formatClock,
   formatCount,
@@ -15,6 +16,7 @@ import {
   momentText,
   dayText,
   shiftDate,
+  staleText,
   timeText,
   yearIn,
   zoneChip,
@@ -167,5 +169,39 @@ describe("severity", () => {
     expect(describeThrottle("ARM frequency capped")).toContain("capped");
     expect(describeThrottle("soft temperature limit occurred")).toBe("it ran hot");
     expect(describeThrottle("something new")).toBe("something new");
+  });
+});
+
+describe("how long ago, at the edge of an hour", () => {
+  const now = Date.UTC(2026, 9, 9, 18, 0, 0);
+  it("is never 60 minutes: a part of a minute is not counted", () => {
+    expect(momentText(now - (59 * 60_000 + 59_000), "UTC", now)).toBe("59 min ago");
+    expect(atText(now - (59 * 60_000 + 45_000), "UTC", now)).toBe("59 min ago");
+    expect(formatAgo(now - 3_599_900, now)).toBe("59 min ago");
+    expect(formatAgo(now - 59_900, now)).toBe("59 s ago");
+    expect(formatAgo(now - 119 * 60_000, now)).toBe("1 h ago");
+    expect(momentText(now - 60 * 60_000, "UTC", now)).toBe("17:00");
+  });
+});
+
+describe("staleText", () => {
+  it("says since when, and leaves the time out while the zone is not known", () => {
+    expect(staleText(Date.UTC(2026, 9, 9, 18, 5), "America/New_York")).toBe("Not updating since 14:05");
+    expect(staleText(Date.UTC(2026, 9, 9, 18, 5), null)).toBe("Not updating");
+  });
+});
+
+describe("formatters", () => {
+  it("are made once for a zone, and still give each zone its own time", () => {
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    const ms = Date.UTC(2026, 6, 1, 12, 0, 0);
+    formatClock(ms, "Asia/Tokyo");
+    const first = made.mock.calls.length;
+    for (let i = 0; i < 50; i += 1) formatClock(ms + i, "Asia/Tokyo");
+    expect(made.mock.calls.length).toBe(first);
+    expect(formatClock(ms, "Asia/Tokyo")).toBe("21:00:00");
+    expect(formatClock(ms, "Europe/Paris")).toBe("14:00:00");
+    expect(formatClock(ms, "Not/AZone")).toBe("12:00:00");
+    made.mockRestore();
   });
 });

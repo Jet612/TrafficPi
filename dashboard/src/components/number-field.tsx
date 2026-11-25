@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { Input, Label } from "@/components/ui/input";
+import { roundShown, shownBounds, typedValue } from "@/lib/number-field";
 
 /**
  * A number that can be typed: what is in the box is kept as text while it is being typed (a "0." on
@@ -38,14 +39,14 @@ export function NumberField({
   const id = useId();
   const hintId = useId();
   const errorId = useId();
-  const shown = String(Math.round(value * scale * 1000) / 1000);
+  const shown = String(roundShown(value * scale));
+  const bounds = shownBounds(min, max, scale);
   // What is typed, while it is being typed; otherwise the box shows the value in use, which also
   // follows a change from elsewhere (undo, a reset).
   const [draft, setDraft] = useState<string | null>(null);
   const text = draft ?? shown;
 
-  const typed = text.trim() === "" ? Number.NaN : Number(text);
-  const allowed = Number.isFinite(typed) && typed >= min * scale && typed <= max * scale;
+  const allowed = typedValue(text, min, max, scale) !== null;
 
   return (
     <div>
@@ -65,8 +66,8 @@ export function NumberField({
           className="w-24"
           onChange={(event) => {
             setDraft(event.target.value);
-            const next = event.target.value.trim() === "" ? Number.NaN : Number(event.target.value);
-            if (Number.isFinite(next) && next >= min * scale && next <= max * scale) onChange(next / scale);
+            const next = typedValue(event.target.value, min, max, scale);
+            if (next !== null) onChange(next);
           }}
           onBlur={() => {
             setDraft(null);
@@ -77,7 +78,7 @@ export function NumberField({
       </div>
       {!allowed && (
         <p id={errorId} className="mt-1 text-sm text-critical">
-          From {min * scale} to {max * scale}.
+          From {bounds.min} to {bounds.max}.
         </p>
       )}
     </div>
