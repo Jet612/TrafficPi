@@ -195,6 +195,13 @@
     forced-color-adjust: none;
     border: 1px solid CanvasText;
   }
+  [data-mark="track"] {
+    background: Canvas !important;
+    color: CanvasText !important;
+  }
+  [data-mark="track"] > [data-mark="bar"] {
+    background: CanvasText !important;
+  }
   [data-mark="knob"] {
     border: 0;
     background: ButtonText !important;

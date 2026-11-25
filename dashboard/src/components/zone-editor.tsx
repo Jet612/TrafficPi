@@ -12,7 +12,7 @@ import { useUnsavedWarning } from "@/components/unsaved";
 import { useStats } from "@/components/stats-provider";
 import { ZoneCanvas } from "@/components/zone-canvas";
 import { ZoneInspector } from "@/components/zone-inspector";
-import { ApiError, api, failureText, referencePictureUrl, snapshotUrl } from "@/lib/api";
+import { ApiError, api, failureText, referencePictureUrl, snapshotUrl, onResumed } from "@/lib/api";
 import { believedCells, defaultLengthUnit, type LengthUnit } from "@/lib/calibration";
 import { addCalibration, addLine, addStop, addZone, deleteElement, type ZoneKind } from "@/lib/editor";
 import { useLoadOnce, useNow, usePersistentState } from "@/lib/hooks";
@@ -64,6 +64,8 @@ export function ZoneEditor() {
   const [open, setOpen] = useState(true); // it has a page of its own now
   const [busy, setBusy] = useState<null | "save" | "load" | "picture" | "import">(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
+  // Somebody has signed in again: "your session ended" is no longer so.
+  useEffect(() => onResumed(() => setOutcome((before) => (before?.kind === "error" ? null : before))), []);
   /** Somebody saved another version since this draft was loaded: the server's words for it. */
   const [conflict, setConflict] = useState<string | null>(null);
   const [stillAt, setStillAt] = useState(0); // changes when a new still from the camera is wanted

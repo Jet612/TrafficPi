@@ -66,7 +66,7 @@ export function StopHoursCard() {
         {state === null && error !== null ? (
           <LoadFailed what="The stop-sign hours" retry={refresh} />
         ) : state === null ? (
-          <p className="text-sm text-ink-2">Loading…</p>
+          <p className="min-h-[68rem] text-sm text-ink-2 md:min-h-[31rem]">Loading…</p>
         ) : (
           <HoursForm state={state} apply={apply} />
         )}

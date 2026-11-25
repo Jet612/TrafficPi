@@ -88,7 +88,7 @@ export function HealthCard() {
         {otherPeriod || (data === null && Boolean(history.error)) ? (
           <LoadFailed what="The history" retry={history.refresh} />
         ) : data === null ? (
-          <p className="text-sm text-ink-2">Loading…</p>
+          <p className="min-h-[106rem] text-sm text-ink-2 md:min-h-[66rem]">Loading…</p>
         ) : !recorded ? (
           <p className="text-sm text-ink-2" data-testid="system-history-empty">
             Nothing is recorded in this period yet. The vision service stores a reading of the machine every minute while it runs.

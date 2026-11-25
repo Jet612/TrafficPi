@@ -25,7 +25,7 @@ from trafficpi.api.settings import ApiSettings
 from trafficpi.api.vision_client import VisionClient
 from trafficpi.db import create_db_engine, upgrade_to_head
 from trafficpi.db.models import User
-from trafficpi.db.store import Store
+from trafficpi.db.store import Store, open_store
 from trafficpi.vision.rules.base import CountEvent
 from trafficpi.vision.server import ServerThread
 from trafficpi.vision.server import create_app as create_vision_app
@@ -896,9 +896,11 @@ def test_a_viewer_too_many_is_turned_away_and_told_so(logged_in: TestClient) -> 
 
 
 def test_a_crowd_of_viewers_that_come_together_does_not_slip_past_the_limit(
-    tmp_path: Path, store: Store
+    tmp_path: Path,
 ) -> None:
     """Each waits for the vision service before it is let in, and they are counted before that."""
+    store = open_store(tmp_path)  # a file: twenty threads cannot share the one in memory
+    store.create_user("admin", hash_password(PASSWORD))
 
     async def crowd() -> list[int]:
         waiting = asyncio.Event()

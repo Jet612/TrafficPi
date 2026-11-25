@@ -16,6 +16,7 @@ export function loginErrorMessage(error: unknown): string {
       return `Too many failed attempts. Try again in ${minutes} minute${minutes === 1 ? "" : "s"}.`;
     }
     if (error.status === 0) return "Cannot reach the server. Check that the Pi is on and try again.";
+    if (error.status >= 500 && error.status !== 503) return "TrafficPi could not check the password. Try again in a moment.";
     return error.message;
   }
   return "Something went wrong. Try again.";

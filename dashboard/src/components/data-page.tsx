@@ -59,8 +59,8 @@ export function DataPage() {
     <div className="grid grid-cols-1 gap-6">
       <h1 className="sr-only">Data</h1>
 
-      {/* The period drives the whole page, so it stays in view and says which days it comes to; the cards do not say it again. */}
-      <div className="sticky top-14 z-30 -mx-4 border-b border-edge bg-page/95 px-4 backdrop-blur sm:-mx-6 sm:px-6">
+      {/* The period drives the whole page, so it stays in view (where the window is tall enough to spare the room) and says which days it comes to; the cards do not say it again. */}
+      <div className="z-30 -mx-4 [@media(min-height:32rem)]:sticky [@media(min-height:32rem)]:top-14 border-b border-edge bg-page/95 px-4 backdrop-blur sm:-mx-6 sm:px-6">
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <Segmented
@@ -74,7 +74,7 @@ export function DataPage() {
               {range}
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <div className="flex min-w-0 max-w-full flex-wrap items-center gap-x-4 gap-y-1">
             {signs.length > 1 && (
               <select
                 aria-label="Stop sign"

@@ -78,7 +78,7 @@ export function StopViewer({
           <img key={row.id} src={row.snapshot_url} alt={`Picture of the ${what}`} className="aspect-video w-full rounded-lg bg-black object-contain" />
         ) : (
           <p className="grid aspect-video w-full place-items-center rounded-lg border border-dashed border-edge px-6 text-center text-sm text-ink-2">
-            No picture or clip is kept of this pass. A picture and a clip are kept only of passes that need review, only while that is switched on in Setup, and only for so long.
+            No picture or clip is kept of this pass. They are made a few seconds after a pass that needs review, while keeping them is switched on in Setup, and deleted after the time set there. When very many come at once, some get none.
           </p>
         )}
 

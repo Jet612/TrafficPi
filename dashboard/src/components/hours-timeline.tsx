@@ -8,10 +8,11 @@ const percent = (minutes: number) => `${(minutes / DAY_MINUTES) * 100}%`;
 /** One thin track for the 24 hours, with its stretches drawn on it. */
 function Track({ segments, solid = false, tall = false, children }: { segments: readonly Segment[]; solid?: boolean; tall?: boolean; children?: React.ReactNode }) {
   return (
-    <div className={cn("relative rounded-full bg-sunken", tall ? "h-5" : "h-3")}>
+    <div data-mark="track" className={cn("relative rounded-full bg-sunken", tall ? "h-5" : "h-3")}>
       {segments.map((one) => (
         <span
           key={`${one.from}-${one.to}`}
+          data-mark="bar"
           className={cn("absolute top-0 h-full rounded-full", solid ? "bg-accent" : "bg-accent/35")}
           style={{ left: percent(one.from), width: percent(one.to - one.from) }}
         />

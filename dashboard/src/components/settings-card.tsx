@@ -208,7 +208,7 @@ export function SettingsCard() {
           loading.failed ? (
             <LoadFailed what="The settings" retry={loading.retry} />
           ) : (
-            <p className="text-sm text-ink-2">Loading…</p>
+            <p className="min-h-[74rem] text-sm text-ink-2 md:min-h-[44rem]">Loading…</p>
           )
         ) : (
           <form

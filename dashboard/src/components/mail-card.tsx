@@ -61,7 +61,7 @@ export function MailCard() {
         {state === null && error !== null ? (
           <LoadFailed what="The daily email's settings" retry={refresh} />
         ) : state === null ? (
-          <p className="text-sm text-ink-2">Loading…</p>
+          <p className="min-h-[70rem] text-sm text-ink-2 md:min-h-[42rem]">Loading…</p>
         ) : (
           <div className="grid gap-6">
             <HowItWorks>

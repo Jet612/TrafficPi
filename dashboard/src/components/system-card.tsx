@@ -11,6 +11,7 @@ import { api } from "@/lib/api";
 import { formatDuration, formatMegabytes, formatPercent } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
 import type { LiveSnapshot } from "@/lib/live";
+import { cn } from "@/lib/cn";
 import { overlayIsCurrent } from "@/lib/connection-status";
 import { acceleratorFacts, backupLevel, backupText, chipName, dataFacts, latencyText, memoryTestText } from "@/lib/machine";
 import { cpuSeverity, describeThrottle, diskSeverity, temperatureSeverity, temperatureWord } from "@/lib/severity";
@@ -74,7 +75,8 @@ export function SystemCard() {
         </div>
         <StaleNote error={status.error} updatedAt={status.updatedAt} />
       </CardHeader>
-      <CardBody className="grid gap-6">
+      {/* The room of the readings, so that the cards below do not move down for them. */}
+      <CardBody className={cn("grid content-start gap-6", data === null && status.error === null && "min-h-[96rem] sm:min-h-[45rem]")}>
         {status.error !== null && data === null && <LoadFailed what="System details" retry={status.refresh} />}
 
         <Group title="Pipeline">

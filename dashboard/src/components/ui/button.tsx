@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
@@ -14,7 +15,7 @@ export const button = cva(
       variant: {
         // A primary button that cannot be pressed turns neutral, so that it does not look half active.
         primary:
-          "bg-accent text-accent-ink hover:brightness-110 active:brightness-95 disabled:border disabled:border-edge disabled:bg-sunken disabled:text-ink-3 disabled:brightness-100",
+          "bg-accent text-accent-ink hover:brightness-110 active:brightness-95 disabled:border disabled:border-edge disabled:bg-sunken disabled:text-ink-3 disabled:brightness-100 aria-disabled:border aria-disabled:border-edge aria-disabled:bg-sunken aria-disabled:text-ink-3 aria-disabled:opacity-100 aria-disabled:brightness-100",
         secondary: "border border-edge bg-surface text-ink hover:bg-sunken disabled:opacity-50",
         ghost: "text-ink-2 hover:bg-sunken hover:text-ink disabled:opacity-50",
       },
@@ -26,18 +27,38 @@ export const button = cva(
 );
 
 /** A primary button that is working keeps its colour: the spinner says it cannot be pressed again. */
-const BUSY_PRIMARY = "disabled:border-transparent disabled:bg-accent disabled:text-accent-ink disabled:opacity-60";
+const BUSY_PRIMARY =
+  "aria-disabled:border-transparent aria-disabled:bg-accent aria-disabled:text-accent-ink aria-disabled:opacity-60 disabled:border-transparent disabled:bg-accent disabled:text-accent-ink disabled:opacity-60";
 
 type Props = React.ComponentProps<"button"> & VariantProps<typeof button> & { busy?: boolean };
 
-/** A button. While it is `busy` it shows a spinner and cannot be pressed. */
-export function Button({ className, variant, size, busy = false, disabled, children, ...props }: Props) {
+/**
+ * A button. While it is `busy` it shows a spinner and does nothing.
+ *
+ * One that cannot be pressed is `disabled`, unless the keyboard is on it (it has just been pressed, and is busy, or has
+ * nothing left to do): a browser takes the focus away from a disabled button, and the next Tab would start at the top
+ * of the page. It is `aria-disabled` then, until the keyboard has moved on.
+ */
+export function Button({ className, variant, size, busy = false, disabled = false, children, onClick, onFocus, onBlur, ...props }: Props) {
+  const [focused, setFocused] = useState(false);
+  const off = disabled || busy;
+  const soft = off && (focused || busy);
   return (
     <button
       className={cn(button({ variant, size }), busy && variant === "primary" && BUSY_PRIMARY, className)}
-      disabled={disabled || busy}
-      aria-busy={busy || undefined}
       {...props}
+      disabled={off && !soft}
+      aria-busy={busy || undefined}
+      aria-disabled={soft || props["aria-disabled"] || undefined}
+      onClick={off ? (event) => event.preventDefault() : onClick}
+      onFocus={(event) => {
+        setFocused(true);
+        onFocus?.(event);
+      }}
+      onBlur={(event) => {
+        setFocused(false);
+        onBlur?.(event);
+      }}
     >
       {busy && <Loader2 className="size-4 animate-spin" aria-hidden="true" />}
       {children}

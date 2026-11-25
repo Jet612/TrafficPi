@@ -39,7 +39,7 @@ export function HealthPlot({
     <ResponsiveContainer width="100%" height="100%">
       <LineChart aria-label={name} data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--grid)" strokeWidth={1} />
-        <XAxis dataKey="label" ticks={ticks} interval={0} tickLine={false} tick={TICK} stroke="var(--baseline)" tickMargin={6} />
+        <XAxis dataKey="label" ticks={ticks} interval="preserveStartEnd" minTickGap={12} tickLine={false} tick={TICK} stroke="var(--baseline)" tickMargin={6} />
         <YAxis width={36} domain={domain} ticks={valueTicks(domain)} interval={0} allowDecimals={false} tickLine={false} axisLine={false} tick={TICK} />
         <Tooltip isAnimationActive={false} cursor={{ stroke: "var(--ink-3)", strokeDasharray: "3 3" }} content={(props) => <HistoryTooltip {...props} />} />
         {limits.map((limit) => (
