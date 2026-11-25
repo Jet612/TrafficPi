@@ -78,6 +78,33 @@ export function fromScheduleDraft(draft: ScheduleDraft): DraftResult {
   };
 }
 
+/** What is wrong with each field, in words to put under it; null where nothing is. */
+export interface ScheduleProblems {
+  time: string | null;
+  senderName: string | null;
+  senderAddress: string | null;
+  linkUrl: string | null;
+}
+
+export function scheduleProblems(draft: ScheduleDraft): ScheduleProblems {
+  const address = draft.senderAddress.trim();
+  const name = draft.senderName.trim();
+  const link = draft.linkUrl.trim();
+  return {
+    time: TIME.test(draft.time.trim()) ? null : "A time as HH:MM, like 20:00.",
+    senderName: name.length > MAX_NAME ? `At most ${MAX_NAME} characters.` : /[<>"\\]/.test(name) ? 'It cannot hold < > " or \\.' : null,
+    senderAddress:
+      address === ""
+        ? draft.enabled
+          ? "An address to send from is needed."
+          : null
+        : ADDRESS.test(address)
+          ? null
+          : "Not an address; use the form report@mail.example.com.",
+    linkUrl: link !== "" && (link.length > MAX_LINK || !LINK.test(link)) ? "A web address that starts with http:// or https://." : null,
+  };
+}
+
 /** Whether the form differs from what is saved (spaces round a typed value do not count). */
 export function isScheduleChanged(draft: ScheduleDraft, saved: MailSchedule): boolean {
   const result = fromScheduleDraft(draft);

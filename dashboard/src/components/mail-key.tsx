@@ -1,10 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
+import { ConfirmButton } from "@/components/confirm-button";
+import { FieldProblem, describedBy } from "@/components/field-problem";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
 import type { MailState } from "@/lib/types";
 
 /**
@@ -18,6 +20,7 @@ export function MailKey({ state, apply }: { state: MailState; apply: (next: Mail
   const [saved, setSaved] = useState(false);
   const keyId = useId();
   const helpId = useId();
+  const problemId = useId();
 
   async function save() {
     setBusy(true);
@@ -28,7 +31,7 @@ export function MailKey({ state, apply }: { state: MailState; apply: (next: Mail
       setKey(""); // it is not kept on this page either
       setSaved(true);
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : "Could not save the key.");
+      setError(failureText(failure, "Could not save the key."));
     } finally {
       setBusy(false);
     }
@@ -41,7 +44,7 @@ export function MailKey({ state, apply }: { state: MailState; apply: (next: Mail
     try {
       apply(await api.removeMailKey());
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : "Could not remove the key.");
+      setError(failureText(failure, "Could not remove the key."));
     } finally {
       setBusy(false);
     }
@@ -85,23 +88,22 @@ export function MailKey({ state, apply }: { state: MailState; apply: (next: Mail
             }}
             autoComplete="off"
             spellCheck={false}
-            aria-describedby={helpId}
+            aria-invalid={error !== null}
+            aria-describedby={describedBy(helpId, problemId, error)}
             className="max-w-xs"
           />
           <Button type="submit" busy={busy} disabled={busy || key.trim() === ""}>
             Save the key
           </Button>
           {state.key_set && (
-            <Button type="button" variant="ghost" disabled={busy} onClick={() => void remove()}>
+            <ConfirmButton variant="ghost" disabled={busy} question="Press again to remove it" onConfirm={() => void remove()}>
               Remove the key
-            </Button>
+            </ConfirmButton>
           )}
         </div>
-        {error && (
-          <p role="alert" className="mt-1.5 text-sm text-critical">
-            {error}
-          </p>
-        )}
+        <div role="alert">
+          <FieldProblem id={problemId}>{error}</FieldProblem>
+        </div>
         {saved && (
           <p role="status" className="mt-1.5 text-sm text-ink">
             The key is saved. Send a test to an address to see that it works.

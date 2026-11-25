@@ -29,6 +29,8 @@ const RING_RADIUS = 11;
 const TOUCH_RADIUS = 15;
 /** How far one arrow-key press moves a corner, in pixels (with Shift, ten times as far). */
 const NUDGE_PX = 1;
+/** What a handle that has the focus says it can do. */
+const MOVES = "Arrow keys move it, with Shift ten times as far";
 /** Arrow-key presses closer together than this are one step to undo. */
 const NUDGE_RUN_MS = 600;
 
@@ -45,9 +47,10 @@ const CHECK_STROKE = "#f5a524";
 /** Where a vehicle driving along the road is given a speed. */
 const BELIEVED_FILL = "rgba(70, 200, 120, 0.2)";
 
-type Gesture =
-  | { kind: "corner"; ref: ElementRef; index: number; base: Profile; startedAt: Point; moved: boolean }
-  | { kind: "body"; ref: ElementRef; origin: Point; base: Profile; startedAt: Point; moved: boolean };
+type Gesture = { pointerId: number; ref: ElementRef; base: Profile; startedAt: Point; moved: boolean } & (
+  | { kind: "corner"; index: number }
+  | { kind: "body"; origin: Point }
+);
 
 const cornerKey = (ref: ElementRef, index: number) => `${ref.kind}:${ref.id}:${index}`;
 
@@ -138,13 +141,13 @@ export function ZoneCanvas(props: ZoneCanvasProps) {
   };
 
   const pressBody = (event: React.PointerEvent, ref: ElementRef) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || gesture.current !== null) return; // a second finger does not take the drag over
     props.onSelect(ref);
-    begin(event, { kind: "body", ref, origin: fractionAt(event), base: profile, startedAt: clientPoint(event), moved: false });
+    begin(event, { kind: "body", pointerId: event.pointerId, ref, origin: fractionAt(event), base: profile, startedAt: clientPoint(event), moved: false });
   };
 
   const pressCorner = (event: React.PointerEvent, ref: ElementRef, index: number) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || gesture.current !== null) return;
     event.stopPropagation();
     const key = cornerKey(ref, index);
     const previous = lastPress.current;
@@ -153,20 +156,20 @@ export function ZoneCanvas(props: ZoneCanvasProps) {
       props.onChange(removeCorner(profile, ref, index));
       return;
     }
-    begin(event, { kind: "corner", ref, index, base: profile, startedAt: clientPoint(event), moved: false });
+    begin(event, { kind: "corner", pointerId: event.pointerId, ref, index, base: profile, startedAt: clientPoint(event), moved: false });
   };
 
   const pressMiddle = (event: React.PointerEvent, ref: ElementRef, index: number) => {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || gesture.current !== null) return;
     const grown = insertCorner(profile, ref, index, edgeMiddle(cornersOf(profile, ref), index));
     if (grown === profile) return;
     props.onLive(grown);
-    begin(event, { kind: "corner", ref, index: index + 1, base: grown, startedAt: clientPoint(event), moved: true });
+    begin(event, { kind: "corner", pointerId: event.pointerId, ref, index: index + 1, base: grown, startedAt: clientPoint(event), moved: true });
   };
 
   const onPointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
-    if (!g) return;
+    if (!g || g.pointerId !== event.pointerId) return;
     if (!g.moved) {
       if (distance(clientPoint(event), g.startedAt) < DRAG_THRESHOLD_PX) return;
       g.moved = true;
@@ -181,7 +184,7 @@ export function ZoneCanvas(props: ZoneCanvasProps) {
 
   const endGesture = (event: React.PointerEvent<SVGSVGElement>) => {
     const g = gesture.current;
-    if (!g) return;
+    if (!g || g.pointerId !== event.pointerId) return;
     gesture.current = null;
     const svg = svgRef.current;
     if (svg?.hasPointerCapture(event.pointerId)) svg.releasePointerCapture(event.pointerId);
@@ -208,6 +211,11 @@ export function ZoneCanvas(props: ZoneCanvasProps) {
       event.preventDefault();
       event.stopPropagation();
       props.onChange(removeCorner(profile, ref, index));
+      // The handle that had the focus may be gone: the corner before it has it then.
+      requestAnimationFrame(() => {
+        const handles = svgRef.current?.querySelectorAll<SVGGElement>("[data-handle='corner']") ?? [];
+        handles[Math.min(index, cornerCount(profile, ref) - 2)]?.focus();
+      });
     }
   };
 
@@ -280,6 +288,7 @@ export function ZoneCanvas(props: ZoneCanvasProps) {
             height={size.height}
             fill="transparent"
             onPointerDown={() => {
+              if (gesture.current !== null) return;
               svgRef.current?.focus({ preventScroll: true });
               props.onSelect(null);
             }}
@@ -623,10 +632,10 @@ function Handles({
         const removable = canRemoveCorner(profile, ref, index);
         const label =
           element.kind === "calibration"
-            ? `${name}, corner ${index + 1} of ${points.length}. Arrow keys move it.`
+            ? `${name}, corner ${index + 1} of ${points.length}. ${MOVES}.`
             : index >= corners
-              ? `${name}, ${element.kind === "stop" ? "stop line " : ""}end ${(index - corners) === 0 ? "A" : "B"}. Arrow keys move it.`
-              : `${name}, corner ${index + 1} of ${corners}. Arrow keys move it${removable ? ", Delete removes it" : ""}.`;
+              ? `${name}, ${element.kind === "stop" ? "stop line " : ""}end ${(index - corners) === 0 ? "A" : "B"}. ${MOVES}.`
+              : `${name}, corner ${index + 1} of ${corners}. ${MOVES}${removable ? ", Delete removes it" : ""}.`;
         return (
           <g
             key={`corner-${index}`}

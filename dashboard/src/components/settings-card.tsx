@@ -1,6 +1,8 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
+import { FieldProblem, describedBy } from "@/components/field-problem";
+import { LoadFailed } from "@/components/stale-note";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { InfoTip } from "@/components/ui/info-tip";
@@ -10,8 +12,10 @@ import { StatusBadge } from "@/components/ui/status";
 import { Switch } from "@/components/ui/switch";
 import { useSession } from "@/components/session";
 import { useUnsavedWarning } from "@/components/unsaved";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { afterSave, withChanges } from "@/lib/draft";
+import { useLoadOnce } from "@/lib/hooks";
 import {
   MAX_CLIP_HOURS,
   MAX_EVIDENCE_MB,
@@ -132,34 +136,29 @@ export function SettingsCard() {
   const { remote, recheck } = useSession();
   const [saved, setSaved] = useState<Settings | null>(null);
   const [draft, setDraft] = useState<SettingsDraft | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<Outcome>(null);
   const zoneId = useId();
   const zoneListId = useId();
   const zoneHelpId = useId();
+  const zoneProblemId = useId();
+  /** The zone the server has refused, with its words: they are the time zone's until another is typed. */
+  const [refusedZone, setRefusedZone] = useState<{ zone: string; text: string } | null>(null);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    api
-      .settings(controller.signal)
-      .then((settings) => {
-        setSaved(settings);
-        setDraft(toDraft(settings));
-      })
-      .catch((error: unknown) => {
-        if (!controller.signal.aborted) {
-          console.error("could not load the settings", error);
-          setLoadFailed(true);
-        }
-      });
-    return () => controller.abort();
-  }, []);
+  const loading = useLoadOnce(
+    (signal) => api.settings(signal),
+    (settings) => {
+      setSaved(settings);
+      setDraft(toDraft(settings));
+    },
+  );
 
   const dirty = saved !== null && draft !== null && isChanged(draft, saved);
   useUnsavedWarning(dirty);
   const checked = draft ? fromDraft(draft) : null;
   const problem = checked && !checked.ok ? checked.problem : null;
+  const zoneProblem =
+    draft === null ? null : draft.timezone.trim() === "" ? "Enter a time zone, like America/New_York." : refusedZone?.zone === draft.timezone ? "The server does not know this time zone." : null;
   const zones = useMemo(() => (draft ? zoneChoices(knownZones(), draft.timezone.trim()) : []), [draft]);
   const here = draft ? browserZone() : null;
   const days = draft ? parseKeepDays(draft.keepDays) : null;
@@ -174,17 +173,22 @@ export function SettingsCard() {
   }
 
   async function save() {
-    if (!checked || !checked.ok) return;
+    if (!checked || !checked.ok || saved === null || draft === null) return;
+    const sent = draft;
     setBusy(true);
     setOutcome(null);
+    setRefusedZone(null);
     try {
-      const stored = await api.saveSettings(checked.settings);
+      // Another open page may have saved since this one was loaded: only what was changed here is changed.
+      const stored = await api.saveSettings(withChanges(await api.settings(), saved, checked.settings));
       setSaved(stored);
-      setDraft(toDraft(stored));
+      setDraft((current) => (current ? afterSave(current, sent, toDraft(stored)) : current)); // what was typed meanwhile stays
       setOutcome({ kind: "ok", text: "Saved." });
       recheck(); // whether the live view may show video can have changed with this
     } catch (error) {
-      setOutcome({ kind: "error", text: error instanceof ApiError ? error.message : "Could not save." });
+      const text = failureText(error, "Could not save.");
+      if (/time zone/i.test(text)) setRefusedZone({ zone: sent.timezone, text });
+      setOutcome({ kind: "error", text });
     } finally {
       setBusy(false);
     }
@@ -200,7 +204,11 @@ export function SettingsCard() {
       </CardHeader>
       <CardBody>
         {draft === null ? (
-          <p className="text-sm text-ink-2">{loadFailed ? "The settings could not be loaded." : "Loading…"}</p>
+          loading.failed ? (
+            <LoadFailed what="The settings" retry={loading.retry} />
+          ) : (
+            <p className="text-sm text-ink-2">Loading…</p>
+          )
         ) : (
           <form
             aria-label="Settings"
@@ -227,9 +235,11 @@ export function SettingsCard() {
                     onChange={(event) => change({ timezone: event.target.value })}
                     autoComplete="off"
                     spellCheck={false}
-                    aria-describedby={zoneHelpId}
+                    aria-invalid={zoneProblem !== null}
+                    aria-describedby={describedBy(zoneHelpId, zoneProblemId, zoneProblem)}
                     className="max-w-sm"
                   />
+                  <FieldProblem id={zoneProblemId}>{zoneProblem}</FieldProblem>
                   <datalist id={zoneListId}>
                     {zones.map((name) => (
                       <option key={name} value={name} />
@@ -288,7 +298,7 @@ export function SettingsCard() {
 
               <Section
                 title="Remote access"
-                hint="If you reach this dashboard from outside through a Cloudflare Tunnel, the numbers, the charts, the pictures and the boxes work as usual, but the continuous live video is held back and a still picture, renewed every few seconds, is shown instead. Cloudflare's terms let it limit video on its network without a paid plan, and they do not say whether a Tunnel counts. People on your own network always get the live video. Read Cloudflare's terms first; docs/remote-access.md says where."
+                hint="With this off, a viewer who comes through Cloudflare gets a still picture, renewed every few seconds, in place of the live video; with it on, the video. Cloudflare's terms let it limit video on its network without a paid plan (docs/remote-access.md)."
               >
                 <Switch
                   label="Allow live video for viewers who come through Cloudflare"

@@ -69,11 +69,12 @@ export function fromDraft(draft: StopHoursDraft): DraftResult {
   let latitude: number | null = null;
   let longitude: number | null = null;
   if (latText !== "" || lonText !== "") {
-    if (latText === "" || lonText === "") return problem("Enter both the latitude and the longitude, or leave both empty.");
+    // What is typed is checked before what is missing: "999" in one box is not cured by filling in the other.
     latitude = parseCoordinate(latText, 90);
-    if (latitude === null) return problem("The latitude must be a number from -90 to 90, like 40.71.");
+    if (latText !== "" && latitude === null) return problem("The latitude must be a number from -90 to 90, like 40.71.");
     longitude = parseCoordinate(lonText, 180);
-    if (longitude === null) return problem("The longitude must be a number from -180 to 180, like -74.01.");
+    if (lonText !== "" && longitude === null) return problem("The longitude must be a number from -180 to 180, like -74.01.");
+    if (latText === "" || lonText === "") return problem("Enter both the latitude and the longitude, or leave both empty.");
   }
   if (draft.daylight && latitude === null) return problem("Enter the camera's latitude and longitude to judge only in daylight.");
   const before = parseMargin(draft.before);
@@ -102,6 +103,39 @@ export function fromDraft(draft: StopHoursDraft): DraftResult {
       ranges: draft.ranges.map((range) => ({ start: range.start, end: range.end })),
       days: [...draft.days].sort((a, b) => a - b),
     },
+  };
+}
+
+/** What is wrong with each field, in words to put under it; null where nothing is. */
+export interface HoursProblems {
+  latitude: string | null;
+  longitude: string | null;
+  before: string | null;
+  after: string | null;
+  /** One for each range. */
+  ranges: (string | null)[];
+}
+
+export function hoursProblems(draft: StopHoursDraft): HoursProblems {
+  const latText = draft.latitude.trim();
+  const lonText = draft.longitude.trim();
+  const coordinate = (text: string, other: string, limit: number, like: string): string | null => {
+    if (text !== "") return parseCoordinate(text, limit) === null ? `A number from -${limit} to ${limit}, like ${like}.` : null;
+    return other !== "" || draft.daylight ? `A number from -${limit} to ${limit}, like ${like}.` : null;
+  };
+  const margin = (text: string) => (parseMargin(text) === null ? `A whole number of minutes, from ${MIN_MARGIN} to ${MAX_MARGIN}.` : null);
+  return {
+    latitude: coordinate(latText, lonText, 90, "40.71"),
+    longitude: coordinate(lonText, latText, 180, "-74.01"),
+    before: margin(draft.before),
+    after: margin(draft.after),
+    ranges: draft.ranges.map((range) =>
+      !TIME.test(range.start) || !TIME.test(range.end)
+        ? "Two times as HH:MM, like 07:00 and 19:00."
+        : range.start === range.end
+          ? "The range starts and ends at the same time."
+          : null,
+    ),
   };
 }
 

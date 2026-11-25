@@ -1,9 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { X } from "lucide-react";
 import { DayButtons } from "@/components/day-buttons";
+import { FieldProblem, describedBy } from "@/components/field-problem";
 import { HoursTimeline } from "@/components/hours-timeline";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { HowItWorks } from "@/components/ui/how-it-works";
@@ -13,9 +15,10 @@ import { StatusBadge } from "@/components/ui/status";
 import { Switch } from "@/components/ui/switch";
 import { TimeField } from "@/components/ui/time-field";
 import { useUnsavedWarning } from "@/components/unsaved";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { useRequest } from "@/lib/hooks";
+import { editsLeft } from "@/lib/draft";
+import { useRequest, useServerState } from "@/lib/hooks";
 import { daysText } from "@/lib/mail";
 import {
   MAX_MARGIN,
@@ -24,10 +27,9 @@ import {
   addRange,
   dayText,
   fromDraft,
+  hoursProblems,
   isChanged,
   noonWarning,
-  parseCoordinate,
-  parseMargin,
   removeRange,
   savedText,
   statusText,
@@ -49,39 +51,7 @@ type Outcome = { kind: "ok" | "error"; text: string } | null;
  * sun's times for a place are shown as it is typed.
  */
 export function StopHoursCard() {
-  const [state, setState] = useState<StopHoursState | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  // An answer to something the owner did is newer than a refresh that was already on its way.
-  const epoch = useRef(0);
-  const apply = useCallback((next: StopHoursState) => {
-    epoch.current += 1;
-    setState(next);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = () => {
-      const started = epoch.current;
-      api.stopHours(controller.signal).then(
-        (next) => {
-          if (epoch.current === started) setState(next);
-        },
-        (error: unknown) => {
-          if (controller.signal.aborted) return;
-          console.error("could not load the stop-sign hours", error);
-          setLoadFailed(true);
-        },
-      );
-    };
-    load();
-    const timer = setInterval(() => {
-      if (!document.hidden) load();
-    }, REFRESH_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, []);
+  const { data: state, error, updatedAt, refresh, apply } = useServerState<StopHoursState>((signal) => api.stopHours(signal), REFRESH_MS);
 
   return (
     <Card>
@@ -90,10 +60,13 @@ export function StopHoursCard() {
           <CardTitle>Stop-sign hours</CardTitle>
           <CardSubtitle>Choose the hours in which stop signs are judged; outside them a pass is not judged or stored.</CardSubtitle>
         </div>
+        <StaleNote error={error} updatedAt={updatedAt} />
       </CardHeader>
       <CardBody>
-        {state === null ? (
-          <p className="text-sm text-ink-2">{loadFailed ? "The stop-sign hours could not be loaded." : "Loading…"}</p>
+        {state === null && error !== null ? (
+          <LoadFailed what="The stop-sign hours" retry={refresh} />
+        ) : state === null ? (
+          <p className="text-sm text-ink-2">Loading…</p>
         ) : (
           <HoursForm state={state} apply={apply} />
         )}
@@ -114,6 +87,7 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
   const beforeHintId = useId();
   const afterId = useId();
   const afterHintId = useId();
+  const problemId = useId();
 
   // What is saved, with what has been typed over it: a refresh of the saved state never undoes an edit.
   const draft: StopHoursDraft = { ...toDraft(state.config), ...edits };
@@ -124,12 +98,16 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
 
   // What the hours being typed would mean, asked of the server a moment after the typing stops.
   const config = dirty && checked.ok ? checked.config : null;
+  const previewKey = config === null ? null : JSON.stringify(config);
   const preview = useRequest(
-    config === null ? null : JSON.stringify(config),
+    previewKey,
     (signal) => (config === null ? Promise.reject(new Error("nothing to check")) : api.checkStopHours(config, signal)),
     { delayMs: PREVIEW_DELAY_MS, refreshMs: REFRESH_MS },
   );
-  const shown = config === null ? state.status : (preview.data ?? state.status);
+  // The last answer stays (dimmed) while the next is on its way; one that did not come is not made up for with it.
+  const answered = previewKey !== null && preview.answeredKey === previewKey;
+  const failed = previewKey !== null && !answered && preview.error !== null;
+  const shown = config === null || failed ? state.status : (preview.data ?? state.status);
   const stale = config !== null && preview.loading;
   const line = statusText(shown);
   const warning = shown.day ? noonWarning(shown.day) : null;
@@ -145,26 +123,26 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
 
   async function save() {
     if (!checked.ok) return;
+    const sent = edits;
     setBusy(true);
     setOutcome(null);
     try {
       const saved = await api.saveStopHours(checked.config);
       apply(saved);
-      setEdits({});
+      setEdits((current) => editsLeft<StopHoursDraft>(current, sent)); // what was changed while it was on its way stays
       setOutcome({ kind: "ok", text: savedText(saved.vision_notified) });
     } catch (error) {
-      setOutcome({ kind: "error", text: error instanceof ApiError ? error.message : "Could not save." });
+      setOutcome({ kind: "error", text: failureText(error, "Could not save.") });
     } finally {
       setBusy(false);
     }
   }
 
-  const latitudeBad = draft.latitude.trim() !== "" && parseCoordinate(draft.latitude, 90) === null;
-  const longitudeBad = draft.longitude.trim() !== "" && parseCoordinate(draft.longitude, 180) === null;
-  const beforeBad = parseMargin(draft.before) === null;
-  const afterBad = parseMargin(draft.after) === null;
-  const heading = dirty && checked.ok ? "Today, if you save these hours" : "Today";
-  const strip = timeline(shown, checked.ok ? checked.config : state.config);
+  const wrong = hoursProblems(draft);
+  const idOf = (field: string) => `${problemId}-${field}`;
+  const previewed = config !== null && !failed;
+  const heading = previewed ? "Today, if you save these hours" : "Today";
+  const strip = timeline(shown, previewed ? config : state.config);
 
   return (
     <form
@@ -186,6 +164,14 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
 
       <section aria-label="What these hours mean" aria-busy={stale} className={cn("grid gap-3", stale && "opacity-60")}>
         <p className="text-sm font-medium text-ink">{heading}</p>
+        {failed && (
+          <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-ink">
+            What these hours would mean could not be worked out: this is what is saved.
+            <Button type="button" size="sm" onClick={preview.refresh}>
+              Try again
+            </Button>
+          </p>
+        )}
         <HoursTimeline line={strip} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <StatusBadge level={line.level}>{line.text}</StatusBadge>
@@ -220,16 +206,17 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
                   placeholder="40.71"
                   value={draft.latitude}
                   onChange={(event) => change({ latitude: event.target.value })}
-                  aria-invalid={latitudeBad}
-                  aria-describedby={latitudeHintId}
-                  className={cn("w-36", latitudeBad && "border-critical")}
+                  aria-invalid={wrong.latitude !== null}
+                  aria-describedby={describedBy(latitudeHintId, idOf("latitude"), wrong.latitude)}
+                  className={cn("w-36", wrong.latitude !== null && "border-critical")}
                 />
+                <FieldProblem id={idOf("latitude")}>{wrong.latitude}</FieldProblem>
               </div>
               <div>
                 <Label
                   htmlFor={longitudeId}
                   hintId={longitudeHintId}
-                  hint="How far east (positive) or west (negative) of Greenwich the camera is, like -74.01 for New York: a place in the Americas has a negative longitude. A wrong sign puts the sun's day in the middle of the night, and the box under the options warns when it sees that."
+                  hint="How far east (positive) or west (negative) of Greenwich the camera is, like -74.01 for New York: a place in the Americas has a negative longitude. A wrong sign puts the sun's day in the middle of the night; a warning above the options says so."
                 >
                   Longitude
                 </Label>
@@ -241,10 +228,11 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
                   placeholder="-74.01"
                   value={draft.longitude}
                   onChange={(event) => change({ longitude: event.target.value })}
-                  aria-invalid={longitudeBad}
-                  aria-describedby={longitudeHintId}
-                  className={cn("w-36", longitudeBad && "border-critical")}
+                  aria-invalid={wrong.longitude !== null}
+                  aria-describedby={describedBy(longitudeHintId, idOf("longitude"), wrong.longitude)}
+                  className={cn("w-36", wrong.longitude !== null && "border-critical")}
                 />
+                <FieldProblem id={idOf("longitude")}>{wrong.longitude}</FieldProblem>
               </div>
             </div>
             <div className="flex flex-wrap gap-4">
@@ -262,10 +250,11 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
                   autoComplete="off"
                   value={draft.before}
                   onChange={(event) => change({ before: event.target.value })}
-                  aria-invalid={beforeBad}
-                  aria-describedby={beforeHintId}
-                  className={cn("w-28", beforeBad && "border-critical")}
+                  aria-invalid={wrong.before !== null}
+                  aria-describedby={describedBy(beforeHintId, idOf("before"), wrong.before)}
+                  className={cn("w-28", wrong.before !== null && "border-critical")}
                 />
+                <FieldProblem id={idOf("before")}>{wrong.before}</FieldProblem>
               </div>
               <div>
                 <Label
@@ -281,10 +270,11 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
                   autoComplete="off"
                   value={draft.after}
                   onChange={(event) => change({ after: event.target.value })}
-                  aria-invalid={afterBad}
-                  aria-describedby={afterHintId}
-                  className={cn("w-28", afterBad && "border-critical")}
+                  aria-invalid={wrong.after !== null}
+                  aria-describedby={describedBy(afterHintId, idOf("after"), wrong.after)}
+                  className={cn("w-28", wrong.after !== null && "border-critical")}
                 />
+                <FieldProblem id={idOf("after")}>{wrong.after}</FieldProblem>
               </div>
             </div>
           </fieldset>
@@ -307,11 +297,23 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
                 <li key={index} className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className="flex items-center gap-2">
                     <span className="text-sm text-ink-2">From</span>
-                    <TimeField aria-label={`Range ${index + 1} from`} value={range.start} onChange={(start) => changeRange(index, { start })} />
+                    <TimeField
+                      aria-label={`Range ${index + 1} from`}
+                      value={range.start}
+                      onChange={(start) => changeRange(index, { start })}
+                      aria-invalid={wrong.ranges[index] != null}
+                      aria-describedby={describedBy(null, idOf(`range-${index}`), wrong.ranges[index])}
+                    />
                   </span>
                   <span className="flex items-center gap-2">
                     <span className="text-sm text-ink-2">to</span>
-                    <TimeField aria-label={`Range ${index + 1} to`} value={range.end} onChange={(end) => changeRange(index, { end })} />
+                    <TimeField
+                      aria-label={`Range ${index + 1} to`}
+                      value={range.end}
+                      onChange={(end) => changeRange(index, { end })}
+                      aria-invalid={wrong.ranges[index] != null}
+                      aria-describedby={describedBy(null, idOf(`range-${index}`), wrong.ranges[index])}
+                    />
                     <Button
                       type="button"
                       variant="ghost"
@@ -324,6 +326,11 @@ function HoursForm({ state, apply }: { state: StopHoursState; apply: (next: Stop
                     </Button>
                   </span>
                   {range.start !== "" && range.end !== "" && range.end < range.start && <span className="basis-full text-sm text-ink-2">through midnight</span>}
+                  {wrong.ranges[index] != null && (
+                    <div className="basis-full">
+                      <FieldProblem id={idOf(`range-${index}`)}>{wrong.ranges[index]}</FieldProblem>
+                    </div>
+                  )}
                 </li>
               ))}
             </ul>
