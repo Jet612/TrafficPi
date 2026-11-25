@@ -30,7 +30,8 @@ export function CrossingsCard() {
           <CardSubtitle>Forward is the way the arrow on the video points.</CardSubtitle>
         </div>
       </CardHeader>
-      <CardBody>
+      {/* On a very narrow screen the table scrolls in its own box, and the page does not. */}
+      <CardBody className="overflow-x-auto">
         <table className="w-full text-sm">
           <caption className="sr-only">Crossings by counting line</caption>
           <thead>

@@ -303,7 +303,7 @@ export function LiveView() {
               onDoubleClick={(event) => event.stopPropagation()}
               aria-label={fullscreen.active ? "Exit full screen" : "Full screen"}
               title={fullscreen.active ? "Exit full screen (Esc)" : "Full screen (or double-click the picture)"}
-              className="absolute right-2 top-2 z-10 inline-flex size-9 items-center justify-center rounded-lg bg-black/55 text-white transition-colors hover:bg-black/75"
+              className="absolute right-2 top-2 z-10 inline-flex size-9 items-center justify-center rounded-lg bg-black/55 text-white transition-colors hover:bg-black/75 pointer-coarse:size-10"
             >
               {fullscreen.active ? <Minimize2 className="size-5" aria-hidden="true" /> : <Maximize2 className="size-5" aria-hidden="true" />}
             </button>
