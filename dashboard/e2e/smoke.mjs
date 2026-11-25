@@ -796,6 +796,9 @@ try {
   await step("the picture can be kept, and the profile exported and imported", async () => {
     await openEditor();
     await page.getByRole("button", { name: /Keep this picture|Replace the saved picture/ }).click();
+    // A picture that is there is not replaced at one press: the button asks, and is pressed again.
+    const again = page.getByRole("button", { name: "Press again to replace it" });
+    if (await again.isVisible()) await again.click();
     await page.getByText(/Picture saved/).waitFor();
 
     const download = page.waitForEvent("download");
@@ -1617,7 +1620,8 @@ try {
     await page.unroute(dayRoute);
     await page.route(dayRoute, (route) => route.fulfill(json({ detail: "the database is busy" }, 503)));
     await page.reload();
-    await page.getByText("Could not load the trails: the database is busy.").waitFor();
+    await page.getByText("The trails could not be loaded.").waitFor();
+    assert.equal(await page.getByText("the database is busy").count(), 0, "in the page's own words, not the server's");
     await page.unroute(dayRoute);
     await page.getByRole("button", { name: "Try again" }).click();
     await hourStrip().waitFor();
@@ -2046,11 +2050,11 @@ try {
       assert.equal(await addInput.inputValue(), "", "the box is emptied once the address is in");
       await addInput.fill("OWNER@example.com");
       await addButton.click();
-      await recipients.getByText("1 of 20.").waitFor();
+      await recipients.getByText("1 of 20 addresses.").waitFor();
       assert.equal(await recipients.getByRole("listitem").count(), 1, "the same address twice is one recipient");
       await addInput.fill("fail@example.com");
       await addButton.click();
-      await recipients.getByText("2 of 20.").waitFor();
+      await recipients.getByText("2 of 20 addresses.").waitFor();
       await recipients.getByText("Nothing has been sent to this address yet.").first().waitFor();
 
       // a test needs the sender address to have been saved first
@@ -2136,7 +2140,9 @@ try {
       await summary.getByText("Some addresses did not get their last mail").waitFor();
       await summary.getByRole("link", { name: "Daily email settings" }).click();
       await mailCard.waitFor();
-      await recipients.getByRole("button", { name: "Remove fail@example.com" }).click();
+      await recipients.getByRole("button", { name: "Remove fail@example.com", exact: true }).click();
+      assert.equal((await readMail()).recipients.length, 2, "one press asks, and removes nobody");
+      await recipients.getByRole("button", { name: "Press again to remove fail@example.com" }).click();
       await recipients.getByText("fail@example.com").waitFor({ state: "detached" });
       assert.equal((await readMail()).recipients.length, 1);
     } finally {
@@ -2625,6 +2631,196 @@ try {
     assert.equal(await saveButton().isEnabled(), false);
   });
 
+  await step("Back with unsaved changes asks first, and goes straight back once there is nothing to lose", async () => {
+    const back = () => page.evaluate(() => history.back());
+    const onLive = () => page.getByRole("heading", { level: 1, name: "Live" }).waitFor({ state: "attached" });
+    await goTo("Live");
+    await openEditor();
+    const before = await listRows().count();
+    await page.getByRole("button", { name: "Add counting line" }).click();
+    await eventually(async () => assert.equal(await listRows().count(), before + 1));
+    const asked = [];
+    page.once("dialog", async (dialog) => {
+      asked.push(dialog.message());
+      await dialog.dismiss(); // stay
+    });
+    await back();
+    await eventually(async () => assert.equal(asked.length, 1), "Back asks");
+    assert.match(asked[0], /not saved/);
+    await page.waitForTimeout(300);
+    assert.equal(pagePath(), "/setup/", "still on the page");
+    assert.equal(await listRows().count(), before + 1, "and the draft is intact");
+    page.once("dialog", (dialog) => void dialog.accept()); // now leave, with one question
+    await back();
+    await onLive();
+    assert.equal(pagePath(), "/");
+
+    // an edit that was taken back leaves nothing to ask about, and Back is one press as ever
+    await openEditor();
+    await page.getByRole("button", { name: "Add counting line" }).click();
+    await page.getByRole("button", { name: "Discard changes" }).click();
+    await eventually(async () => assert.equal(await saveButton().isEnabled(), false));
+    await back();
+    await onLive();
+    await openEditor();
+    assert.equal(await listRows().count(), before);
+  });
+
+  // The profile's own address, with or without the version it was made from.
+  const profileUrl = (url) => url.pathname === "/api/profile";
+
+  await step("an edit made while a save is on its way stays, as an unsaved change", async () => {
+    await openEditor();
+    const before = await listRows().count();
+    const slow = async (route) => {
+      if (route.request().method() === "PUT") await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    };
+    await page.route(profileUrl, slow);
+    await page.getByRole("button", { name: "Add counting line" }).click();
+    await saveButton().click();
+    await page.getByRole("button", { name: "Add detection zone" }).click(); // the save is still on its way
+    await page.getByText(/Saved as version \d+/).waitFor();
+    await page.unroute(profileUrl, slow);
+    assert.equal(await listRows().count(), before + 2, "both are still drawn");
+    assert.equal((await stored()).detection_zones.length, 0, "the zone was not part of what was saved");
+    assert.equal(await saveButton().isEnabled(), true, "so it is there to save");
+    await saveButton().click();
+    await eventually(async () => assert.equal((await stored()).detection_zones.length, 1), "and it saves");
+
+    // the same in a form: a box filled in while the form is being saved keeps what was typed
+    const form = page.getByRole("form", { name: "Settings" });
+    const readSettings = () => page.evaluate(async () => (await fetch("/api/settings")).json());
+    const original = await readSettings();
+    const settingsUrl = (url) => url.pathname === "/api/settings";
+    try {
+      await page.route(settingsUrl, slow);
+      await page.getByLabel("Keep trails for (days)").fill("41");
+      await form.getByRole("button", { name: "Save changes" }).click();
+      await page.getByLabel("Keep pictures and clips for (days)").fill("9");
+      await eventually(async () => assert.equal((await readSettings()).trails_keep_days, 41), "the first is saved");
+      await form.getByText("Unsaved changes").waitFor();
+      await eventually(async () => assert.equal(await form.getByRole("button", { name: "Save changes" }).isEnabled(), true), "the second is left to save");
+      assert.equal(await page.getByLabel("Keep pictures and clips for (days)").inputValue(), "9");
+      assert.equal(await page.getByLabel("Keep trails for (days)").inputValue(), "41");
+      await page.unroute(settingsUrl, slow);
+
+      // somebody else changes another setting meanwhile: only what was changed here is sent
+      await page.evaluate(async (settings) => {
+        await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) });
+      }, { ...(await readSettings()), evidence_max_mb: 777 });
+      await form.getByRole("button", { name: "Save changes" }).click();
+      await page.getByRole("status").filter({ hasText: "Saved." }).waitFor();
+      const after = await readSettings();
+      assert.deepEqual([after.trails_keep_days, after.evidence_keep_days, after.evidence_max_mb], [41, 9, 777]);
+    } finally {
+      await page.unroute(settingsUrl, slow);
+      await page.evaluate(async (settings) => {
+        await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(settings) });
+      }, original);
+    }
+    await reload();
+  });
+
+  await step("a save over a newer version is refused, and is loaded or saved over as the visitor chooses", async () => {
+    await openEditor();
+    const before = await listRows().count();
+    const asked = [];
+    const refuse = async (route) => {
+      const request = route.request();
+      if (request.method() !== "PUT") return route.continue();
+      const version = new URL(request.url()).searchParams.get("base_version");
+      asked.push(version);
+      if (version === null) return route.continue();
+      return route.fulfill({ status: 409, contentType: "application/json", body: JSON.stringify({ detail: "The lines and zones were saved elsewhere as version 99." }) });
+    };
+    await page.route(profileUrl, refuse);
+    const conflict = page.getByTestId("profile-conflict");
+    await page.getByRole("button", { name: "Add counting line" }).click();
+    await saveButton().click();
+    await conflict.waitFor();
+    assert.match(await conflict.innerText(), /saved elsewhere as version 99/);
+    assert.match(asked[0] ?? "", /^\d+$/, "the version the draft was made from is sent");
+    assert.equal(await listRows().count(), before + 1, "the draft is still there");
+
+    await conflict.getByRole("button", { name: "Load the newer one" }).click();
+    assert.equal(await listRows().count(), before + 1, "one press asks, and discards nothing");
+    await conflict.getByRole("button", { name: "Press again to discard this draft" }).click();
+    await conflict.waitFor({ state: "detached" });
+    assert.equal(await listRows().count(), before, "what is stored is loaded");
+
+    await page.getByRole("button", { name: "Add counting line" }).click();
+    await saveButton().click();
+    await conflict.waitFor();
+    await conflict.getByRole("button", { name: "Save over it" }).click();
+    await page.getByText(/Saved as version \d+/).waitFor();
+    assert.equal(asked.at(-1), null, "saving over it is saving without a version");
+    assert.equal(await conflict.count(), 0);
+    await page.unroute(profileUrl, refuse);
+    assert.equal((await stored()).lines.length >= 1, true);
+  });
+
+  await step("a session that ends during an edit asks for a sign-in over the page, and the edit is still there and saves", async () => {
+    await openEditor();
+    const before = await listRows().count();
+    await page.getByRole("button", { name: "Add counting line" }).click();
+    await context.clearCookies();
+    await saveButton().click();
+    const again = page.getByTestId("sign-in-again");
+    await again.waitFor();
+    assert.match(await again.innerText(), /Your session ended\. Sign in again\./);
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(200);
+    assert.equal(await again.isVisible(), true, "Escape is not a way past it");
+    assert.equal(await listRows().count(), before + 1, "the page and the edit are still there");
+    await shot("session-ended");
+    await again.getByLabel("Password").fill("definitely not the password");
+    await again.getByRole("button", { name: "Sign in" }).click();
+    await again.getByRole("alert").filter({ hasText: /username or password/i }).waitFor();
+    assert.equal(await again.getByLabel("Password").getAttribute("aria-invalid"), "true");
+    await again.getByLabel("Password").fill(password);
+    await again.getByRole("button", { name: "Sign in" }).click();
+    await again.waitFor({ state: "detached" });
+    assert.equal(pagePath(), "/setup/");
+    assert.equal(await listRows().count(), before + 1, "and after signing in");
+    await saveButton().click();
+    await page.getByText(/Saved as version \d+/).waitFor();
+    const profile = await stored();
+    assert.equal(profile.lines.length + profile.detection_zones.length + profile.exclusion_zones.length + profile.stop_signs.length, before + 1, "and it is saved");
+    // the header's live pill comes back by itself
+    await eventually(async () => assert.doesNotMatch(await page.locator("header").getByRole("status").innerText(), /lost|Connecting/), "the live socket is back", 20_000);
+  });
+
+  await step("numbers that cannot be renewed say since when, and stop saying it once they can", async () => {
+    await goTo("Live");
+    await page.getByTestId("today-total").waitFor();
+    const broken = (route) => route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ detail: "database is locked" }) });
+    await page.route("**/api/stats/today", broken);
+    await page.route("**/api/events?*", broken);
+    const notes = page.getByTestId("stale-note");
+    await eventually(async () => assert.equal(await notes.count(), 2), "both cards say so", 40_000);
+    assert.match(await notes.first().innerText(), /^Not updating since \d\d:\d\d$/);
+    assert.match(await page.getByTestId("today-total").innerText(), /^[\d,]+$/, "the last number known is still shown");
+    assert.equal(await page.getByText("database is locked").count(), 0);
+    await shot("not-updating");
+    await page.unroute("**/api/stats/today", broken);
+    await page.unroute("**/api/events?*", broken);
+    await eventually(async () => assert.equal(await notes.count(), 0), "and all is well again", 60_000);
+
+    // a period that could not be loaded is not shown as if it had been
+    await goTo("Data");
+    const shown = page.getByTestId("data-range");
+    await eventually(async () => assert.notEqual((await shown.innerText()).trim(), ""));
+    const thirty = (url) => url.pathname === "/api/stats/traffic" && url.searchParams.get("days") === "30";
+    await page.route(thirty, broken);
+    await page.getByRole("button", { name: "30 days", exact: true }).click();
+    const failed = page.getByTestId("period-failed");
+    await failed.waitFor();
+    await page.unroute(thirty, broken);
+    await failed.getByRole("button", { name: "Try again" }).click();
+    await failed.waitFor({ state: "detached" });
+  });
+
   await shot("dashboard");
 
   await step("signing out returns to the login page, and a reload stays there", async () => {
@@ -2638,7 +2834,7 @@ try {
 
   // The browser logs every refused request; the ones above were provoked on purpose (a 409 is the daily
   // email step asking for a test before the sender address was saved).
-  const real = problems.filter((problem) => !/Failed to load resource: the server responded with a status of (401|403|409|422|503)/.test(problem));
+  const real = problems.filter((problem) => !/Failed to load resource: the server responded with a status of (401|403|409|422|500|503)/.test(problem));
   assert.deepEqual(real, [], `the page reported problems:\n${real.join("\n")}`);
   console.log("all steps passed");
 } catch (error) {
