@@ -1,13 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Poller } from "./poller";
+import { onResumed, sessionEnded } from "./api";
+import { Poller, SingleFlight } from "./poller";
 
 export interface PollResult<T> {
   /** The newest answer. Kept while the next one is fetched, so the screen never blanks on a refresh. */
   data: T | null;
   /** The last failure, cleared by the next success. */
   error: unknown;
+  /** When `data` was answered (ms since the epoch); null while there is none. With an `error`, it is how old what is shown has become. */
+  updatedAt: number | null;
   /** True once the first request has finished, with an answer or an error. */
   loaded: boolean;
   refresh: () => void;
@@ -15,9 +18,10 @@ export interface PollResult<T> {
 
 /** Fetch `fetcher` now and then every `intervalMs` while the page is visible. */
 export function usePoll<T>(fetcher: (signal: AbortSignal) => Promise<T>, intervalMs: number, enabled = true): PollResult<T> {
-  const [state, setState] = useState<{ data: T | null; error: unknown; loaded: boolean }>({
+  const [state, setState] = useState<{ data: T | null; error: unknown; updatedAt: number | null; loaded: boolean }>({
     data: null,
     error: null,
+    updatedAt: null,
     loaded: false,
   });
   const latest = useRef(fetcher);
@@ -31,15 +35,19 @@ export function usePoll<T>(fetcher: (signal: AbortSignal) => Promise<T>, interva
     const instance = new Poller<T>({
       fetcher: (signal) => latest.current(signal),
       intervalMs,
-      onData: (data) => setState({ data, error: null, loaded: true }),
+      onData: (data) => setState({ data, error: null, updatedAt: Date.now(), loaded: true }),
       onError: (error) => setState((previous) => ({ ...previous, error, loaded: true })),
+      // Nobody is signed in (the sign-in is over the page): every answer would be a refusal.
+      isHidden: () => document.hidden || sessionEnded(),
     });
     poller.current = instance;
     instance.start();
     const onVisibility = () => instance.visibilityChanged();
     document.addEventListener("visibilitychange", onVisibility);
+    const stopListening = onResumed(() => instance.refresh());
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
+      stopListening();
       instance.stop();
       poller.current = null;
     };
@@ -47,6 +55,41 @@ export function usePoll<T>(fetcher: (signal: AbortSignal) => Promise<T>, interva
 
   const refresh = useCallback(() => poller.current?.refresh(), []);
   return { ...state, refresh };
+}
+
+export interface ServerState<T> {
+  /** The newest state: a poll's answer, or what an action of this page answered if that is newer. */
+  data: T | null;
+  error: unknown;
+  updatedAt: number | null;
+  refresh: () => void;
+  /** What an action (a save, an added address) answered: it is the state from here on. */
+  apply: (next: T) => void;
+}
+
+/**
+ * A state that is both polled and changed from this page. An answer to something the owner did is newer
+ * than a poll that was already on its way, which is dropped.
+ */
+export function useServerState<T>(fetcher: (signal: AbortSignal) => Promise<T>, intervalMs: number): ServerState<T> {
+  const epoch = useRef(0);
+  const [held, setHeld] = useState<{ epoch: number; at: number; data: T } | null>(null);
+  const poll = usePoll(async (signal) => {
+    const started = epoch.current;
+    return { started, data: await fetcher(signal) };
+  }, intervalMs);
+  const apply = useCallback((data: T) => {
+    epoch.current += 1;
+    setHeld({ epoch: epoch.current, at: Date.now(), data });
+  }, []);
+  const useHeld = held !== null && (poll.data === null || poll.data.started < held.epoch);
+  return {
+    data: useHeld ? held.data : (poll.data?.data ?? null),
+    error: poll.error,
+    updatedAt: useHeld ? held.at : poll.updatedAt,
+    refresh: poll.refresh,
+    apply,
+  };
 }
 
 /**
@@ -103,6 +146,8 @@ export interface RequestResult<T> {
   answeredKey: string | null;
   /** The failure of the request for the wanted key; cleared by a new key or a success. */
   error: unknown;
+  /** When `data` was answered (ms since the epoch); null while there is none. */
+  updatedAt: number | null;
   /** True until the request for the wanted key has been answered or has failed. */
   loading: boolean;
   refresh: () => void;
@@ -120,49 +165,56 @@ export function useRequest<T>(
   options: { refreshMs?: number; delayMs?: number } = {},
 ): RequestResult<T> {
   const { refreshMs, delayMs = 0 } = options;
-  const [state, setState] = useState<{ data: T | null; answeredKey: string | null; error: unknown; failedKey: string | null }>({
+  const [state, setState] = useState<{ data: T | null; answeredKey: string | null; updatedAt: number | null; error: unknown; failedKey: string | null }>({
     data: null,
     answeredKey: null,
+    updatedAt: null,
     error: null,
     failedKey: null,
   });
-  const [round, setRound] = useState(0);
   const latest = useRef(fetcher);
+  // Ask for the wanted key now (or once more when the request on its way for it is done).
+  const ask = useRef<() => void>(() => undefined);
   useEffect(() => {
     latest.current = fetcher;
   });
 
   useEffect(() => {
     if (key === null) return;
-    const controller = new AbortController();
-    const timer = setTimeout(() => {
-      latest.current(controller.signal).then(
-        (data) => {
-          if (!controller.signal.aborted) setState({ data, answeredKey: key, error: null, failedKey: null });
-        },
-        (error: unknown) => {
-          if (!controller.signal.aborted) setState((previous) => ({ ...previous, error, failedKey: key }));
-        },
-      );
+    const flight = new SingleFlight<T>({
+      fetcher: (signal) => latest.current(signal),
+      onData: (data) => setState({ data, answeredKey: key, updatedAt: Date.now(), error: null, failedKey: null }),
+      onError: (error) => setState((previous) => ({ ...previous, error, failedKey: key })),
+    });
+    let waiting: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      waiting = null;
+      flight.ask();
     }, delayMs);
-    return () => {
-      clearTimeout(timer);
-      controller.abort();
+    ask.current = () => {
+      if (waiting === null) flight.ask(); // otherwise the request about to be made is the one asked for
     };
-  }, [key, round, delayMs]);
+    const stopListening = onResumed(() => ask.current());
+    return () => {
+      if (waiting !== null) clearTimeout(waiting);
+      stopListening();
+      ask.current = () => undefined;
+      flight.stop();
+    };
+  }, [key, delayMs]);
 
   useEffect(() => {
     if (key === null || !refreshMs) return;
     const timer = setInterval(() => {
-      if (!document.hidden) setRound((n) => n + 1);
+      if (!document.hidden && !sessionEnded()) ask.current();
     }, refreshMs);
     return () => clearInterval(timer);
   }, [key, refreshMs]);
 
-  const refresh = useCallback(() => setRound((n) => n + 1), []);
+  const refresh = useCallback(() => ask.current(), []);
   return {
     data: state.data,
     answeredKey: state.answeredKey,
+    updatedAt: state.updatedAt,
     error: state.failedKey === key ? state.error : null,
     loading: key !== null && state.answeredKey !== key && state.failedKey !== key,
     refresh,

@@ -202,4 +202,32 @@ describe("LiveClient", () => {
     expect(FakeSocket.instances).toHaveLength(1);
     live.stop();
   });
+
+  it("gives up on a connection that never opens, and tries again", () => {
+    const live = client();
+    live.start();
+    vi.advanceTimersByTime(9_999);
+    expect(FakeSocket.instances).toHaveLength(1);
+    expect(live.getSnapshot().connection).toBe("connecting");
+    vi.advanceTimersByTime(1);
+    expect(FakeSocket.instances[0]!.closed).toBe(true);
+    expect(live.getSnapshot().connection).toBe("retrying");
+    vi.advanceTimersByTime(1000);
+    expect(FakeSocket.instances).toHaveLength(2);
+    live.stop();
+  });
+
+  it("tries again at once when it is told to, but leaves a link that is up alone", () => {
+    const live = client();
+    live.start();
+    last().drop();
+    live.reconnect();
+    expect(FakeSocket.instances).toHaveLength(2);
+    last().open();
+    live.reconnect();
+    expect(FakeSocket.instances).toHaveLength(2);
+    live.stop();
+    live.reconnect();
+    expect(FakeSocket.instances).toHaveLength(2);
+  });
 });

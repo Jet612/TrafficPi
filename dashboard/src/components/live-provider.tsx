@@ -1,6 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { onResumed } from "@/lib/api";
 import { LiveClient, type LiveSnapshot } from "@/lib/live";
 
 const LiveContext = createContext<LiveClient | null>(null);
@@ -23,7 +24,9 @@ export function LiveProvider({ onRefused, children }: { onRefused: () => void; c
     pauseWhenHidden();
     client.start();
     document.addEventListener("visibilitychange", pauseWhenHidden);
+    const stopListening = onResumed(() => client.reconnect());
     return () => {
+      stopListening();
       document.removeEventListener("visibilitychange", pauseWhenHidden);
       client.stop();
     };
