@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
@@ -22,11 +22,76 @@ export function loginErrorMessage(error: unknown): string {
 }
 
 export function LoginScreen() {
-  const { signIn, configured } = useSession();
-  const [username, setUsername] = useState("admin");
+  const { configured } = useSession();
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
+      <div className="mb-6 flex items-center gap-3">
+        <Logo className="size-9 text-accent" />
+        <h1 className="text-xl font-semibold">TrafficPi</h1>
+      </div>
+      <div className="rounded-xl border border-edge bg-surface p-5">
+        <h2 className="mb-4 text-base font-semibold">Sign in</h2>
+        {configured === false && (
+          <p className="mb-4 rounded-lg border border-edge bg-sunken p-3 text-sm text-ink-2" role="note">
+            No password has been set yet. On the Pi, run <code className="rounded bg-surface px-1 py-0.5 font-mono text-ink">uv run trafficpi-admin set-password</code>{" "}
+            from the <code className="font-mono text-ink">backend</code> folder, then sign in here.
+          </p>
+        )}
+        <SignInForm initialUsername="admin" />
+      </div>
+    </main>
+  );
+}
+
+/**
+ * The sign-in over a page whose session ended while it was open: the page stays as it is underneath, with
+ * whatever was being edited on it, and cannot be reached until somebody has signed in.
+ */
+export function SignInAgain() {
+  const { username } = useSession();
+  const ref = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+
+  // A layout effect, because its cleanup runs while the dialog is still in the page: closing it there (and not
+  // only taking it away) puts the focus back where it was.
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>("input[type='password']")?.focus();
+    return () => dialog.close();
+  }, []);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-modal="true"
+      aria-labelledby={titleId}
+      data-testid="sign-in-again"
+      // Escape is not a way past it; a browser may close it all the same, and then it is opened again.
+      onCancel={(event) => event.preventDefault()}
+      onClose={() => {
+        const dialog = ref.current;
+        if (dialog?.isConnected && !dialog.open) dialog.showModal();
+      }}
+      className="m-auto w-[min(24rem,calc(100vw-1.5rem))] rounded-xl border border-edge bg-surface p-5 text-ink shadow-xl backdrop:bg-black/60"
+    >
+      <h2 id={titleId} className="text-base font-semibold">
+        Your session ended. Sign in again.
+      </h2>
+      <p className="mb-4 mt-1 text-sm text-ink-2">The page stays as it is, with any changes that are not saved yet.</p>
+      <SignInForm initialUsername={username ?? "admin"} />
+    </dialog>
+  );
+}
+
+function SignInForm({ initialUsername }: { initialUsername: string }) {
+  const { signIn } = useSession();
+  const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; refused: boolean } | null>(null);
+  const errorId = useId();
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -35,63 +100,54 @@ export function LoginScreen() {
     try {
       await signIn(username, password);
     } catch (caught) {
-      setError(loginErrorMessage(caught));
+      setError({ text: loginErrorMessage(caught), refused: caught instanceof ApiError && caught.status === 401 });
       setBusy(false);
     }
   }
 
+  // Both boxes are marked, so that nothing says which of the two was wrong.
+  const field = error?.refused ? { "aria-invalid": true, "aria-describedby": errorId } : {};
   return (
-    <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center px-4 py-10">
-      <div className="mb-6 flex items-center gap-3">
-        <Logo className="size-9 text-accent" />
-        <h1 className="text-xl font-semibold">TrafficPi</h1>
+    <form onSubmit={submit} aria-label="Sign in">
+      <div className="mb-4">
+        <Label htmlFor="username">Username</Label>
+        <Input
+          id="username"
+          name="username"
+          autoComplete="username"
+          autoCapitalize="none"
+          spellCheck={false}
+          value={username}
+          onChange={(e) => setUsername(e.target.value)}
+          required
+          {...field}
+        />
       </div>
-      <form onSubmit={submit} className="rounded-xl border border-edge bg-surface p-5" aria-label="Sign in">
-        <h2 className="mb-4 text-base font-semibold">Sign in</h2>
-        {configured === false && (
-          <p className="mb-4 rounded-lg border border-edge bg-sunken p-3 text-sm text-ink-2" role="note">
-            No password has been set yet. On the Pi, run <code className="rounded bg-surface px-1 py-0.5 font-mono text-ink">uv run trafficpi-admin set-password</code>{" "}
-            from the <code className="font-mono text-ink">backend</code> folder, then sign in here.
+      <div className="mb-5">
+        <Label htmlFor="password">Password</Label>
+        <Input
+          id="password"
+          name="password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          autoFocus
+          required
+          {...field}
+        />
+      </div>
+      <div className="min-h-6">
+        {error && (
+          <p id={errorId} role="alert" className="mb-3 text-sm font-medium text-ink">
+            <span className="mr-1.5 inline-block size-2 rounded-full bg-critical align-middle" aria-hidden="true" />
+            {error.text}
           </p>
         )}
-        <div className="mb-4">
-          <Label htmlFor="username">Username</Label>
-          <Input
-            id="username"
-            name="username"
-            autoComplete="username"
-            autoCapitalize="none"
-            spellCheck={false}
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            required
-          />
-        </div>
-        <div className="mb-5">
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoFocus
-            required
-          />
-        </div>
-        <div aria-live="polite" className="min-h-6">
-          {error && (
-            <p role="alert" className="mb-3 text-sm font-medium text-ink">
-              <span className="mr-1.5 inline-block size-2 rounded-full bg-critical align-middle" aria-hidden="true" />
-              {error}
-            </p>
-          )}
-        </div>
-        <Button type="submit" variant="primary" className="w-full" busy={busy}>
-          {busy ? "Signing in…" : "Sign in"}
-        </Button>
-      </form>
-    </main>
+      </div>
+      <Button type="submit" variant="primary" className="w-full" busy={busy}>
+        {busy ? "Signing in…" : "Sign in"}
+      </Button>
+    </form>
   );
 }

@@ -4,11 +4,12 @@ import { usePathname } from "next/navigation";
 import { DriftBanner } from "@/components/drift-banner";
 import { Header } from "@/components/header";
 import { LiveProvider } from "@/components/live-provider";
-import { LoginScreen } from "@/components/login-screen";
+import { LoginScreen, SignInAgain } from "@/components/login-screen";
 import { Logo } from "@/components/logo";
 import { SessionProvider, useSession } from "@/components/session";
 import { StatsProvider } from "@/components/stats-provider";
 import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status";
 import { UnsavedProvider } from "@/components/unsaved";
 import { DemoBanner } from "@/demo/demo-banner";
 import { cn } from "@/lib/cn";
@@ -44,20 +45,43 @@ function Gate({ children }: { children: React.ReactNode }) {
       <main className="mx-auto flex min-h-dvh max-w-sm flex-col justify-center gap-4 px-4 text-center">
         <Logo className="mx-auto size-10 text-accent" />
         <h1 className="text-lg font-semibold">Cannot reach TrafficPi</h1>
-        <p className="text-ink-2">Check that the Pi is switched on and that this device is on the same network.</p>
+        <p className="text-ink-2">Check that the Pi is switched on and that this device is on the same network. This page tries again every few seconds.</p>
         <Button variant="primary" onClick={recheck} className="mx-auto">Try again</Button>
       </main>
     );
   }
   if (status === "anonymous") return <LoginScreen />;
+  // A session that ended leaves the page as it is, with what is being edited on it, under the sign-in.
   return (
-    <LiveProvider onRefused={recheck}>
-      <UnsavedProvider>
-        <StatsProvider>
-          <Shell>{children}</Shell>
-        </StatsProvider>
-      </UnsavedProvider>
-    </LiveProvider>
+    <>
+      <LiveProvider onRefused={recheck}>
+        <UnsavedProvider>
+          <StatsProvider>
+            <Shell>{children}</Shell>
+          </StatsProvider>
+        </UnsavedProvider>
+      </LiveProvider>
+      {status === "expired" && <SignInAgain />}
+    </>
+  );
+}
+
+/** Says that signing out did not work: the session is still good, on a machine that may not be the visitor's own. */
+function SignOutProblem() {
+  const { signOutProblem, signOut, dismissSignOutProblem } = useSession();
+  if (signOutProblem === null) return null;
+  return (
+    <div role="alert" data-testid="sign-out-problem" className="border-b border-edge bg-sunken">
+      <div className="mx-auto flex max-w-(--shell) flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 sm:px-6">
+        <StatusBadge level="critical">You are still signed in: signing out did not work. {signOutProblem}.</StatusBadge>
+        <Button size="sm" onClick={() => void signOut()}>
+          Sign out again
+        </Button>
+        <Button size="sm" variant="ghost" onClick={dismissSignOutProblem}>
+          Dismiss
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -78,6 +102,7 @@ function Shell({ children }: { children: React.ReactNode }) {
       </a>
       {process.env.NEXT_PUBLIC_TRAFFICPI_DEMO === "1" && <DemoBanner />}
       <Header />
+      <SignOutProblem />
       <DriftBanner />
       {/* On a phone the bottom padding keeps the last card clear of the bar of pages fixed under it. */}
       <main id="main" className="mx-auto max-w-(--shell) px-4 pb-24 pt-4 sm:px-6 sm:pb-6 sm:pt-6">
