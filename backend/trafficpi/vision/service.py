@@ -447,7 +447,12 @@ class VisionService:
                 self._apply(profile, 0)
                 self.live.set_profile_error(problem)
                 return 0
-        self._apply(profile, version)
+        if profile == self._active_profile and version == self.profile_version:
+            # Every saved setting asks for a reload. New rules would know nothing of the vehicles
+            # now in view: which side of a line each is on, how long it has stood at a stop sign.
+            self.live.set_profile(profile, version)  # any earlier complaint is cleared
+        else:
+            self._apply(profile, version)
         return version
 
     def _aspect(self) -> float:

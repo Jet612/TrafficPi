@@ -141,6 +141,25 @@ def test_a_database_that_fails_for_a_while_loses_no_stop(
     assert len(service._pending) == 0 and stops(store) == [("elm", "stopped", "car")]
 
 
+def test_saving_a_setting_does_not_forget_the_vehicle_at_the_sign(store: Store) -> None:
+    """Every saved setting asks for a reload, and the drive below is a stop: it must stay one."""
+    store.set_profile({"stop_signs": [STOP_SIGN]})
+    holder: list[VisionService] = []
+    script = car_driving(FULL_STOP)
+
+    def at_frame(i: int) -> None:
+        if i % 10 == 5:  # again and again, all the way to the line
+            store.set_setting("units", "kmh" if i % 20 == 5 else "mph")
+            holder[0].request_reload()
+
+    source = ScriptedSource(script, on_read=at_frame)
+    source.frame_size = (640, 360)
+    service = VisionService(source, ScriptedDetector(source), store)
+    holder.append(service)
+    service.run(StopRequest())
+    assert stops(store) == [("elm", "stopped", "car")]
+
+
 def test_a_pass_is_logged_in_words(store: Store, caplog: pytest.LogCaptureFixture) -> None:
     store.set_profile({"stop_signs": [STOP_SIGN]})
     with caplog.at_level(logging.INFO, logger="trafficpi.vision"):
