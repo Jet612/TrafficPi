@@ -57,6 +57,46 @@ export function usePoll<T>(fetcher: (signal: AbortSignal) => Promise<T>, interva
   return { ...state, refresh };
 }
 
+/**
+ * Load something once for a form, which keeps it from there: `onLoad` is told the answer. After a failure it can
+ * be tried again, and is by itself when somebody signs in again.
+ */
+export function useLoadOnce<T>(fetcher: (signal: AbortSignal) => Promise<T>, onLoad: (data: T) => void): { failed: boolean; retry: () => void } {
+  const [failed, setFailed] = useState(false);
+  const calls = useRef({ fetcher, onLoad });
+  const flight = useRef<SingleFlight<T> | null>(null);
+  useEffect(() => {
+    calls.current = { fetcher, onLoad };
+  });
+  useEffect(() => {
+    let done = false;
+    const instance = new SingleFlight<T>({
+      fetcher: (signal) => calls.current.fetcher(signal),
+      onData: (data) => {
+        done = true;
+        setFailed(false);
+        calls.current.onLoad(data);
+      },
+      onError: () => setFailed(true),
+    });
+    flight.current = instance;
+    instance.ask();
+    const stopListening = onResumed(() => {
+      if (!done) instance.ask();
+    });
+    return () => {
+      stopListening();
+      instance.stop();
+      flight.current = null;
+    };
+  }, []);
+  const retry = useCallback(() => {
+    setFailed(false);
+    flight.current?.ask();
+  }, []);
+  return { failed, retry };
+}
+
 export interface ServerState<T> {
   /** The newest state: a poll's answer, or what an action of this page answered if that is newer. */
   data: T | null;
