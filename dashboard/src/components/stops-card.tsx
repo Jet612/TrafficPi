@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Check, ChevronRight, ImageOff, Play } from "lucide-react";
-import { ReviewButtons } from "@/components/review-buttons";
+import { ArrowUp, Check, ChevronRight, ImageOff, Play } from "lucide-react";
+import { ReviewButtons, ReviewKey } from "@/components/review-buttons";
 import { StopHoursNote } from "@/components/stop-hours-note";
 import { StopViewer } from "@/components/stop-viewer";
 import { Button } from "@/components/ui/button";
@@ -19,7 +19,7 @@ import { ApiError, api } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { classSingular } from "@/lib/classes";
 import { OUTCOME_COLOR } from "@/lib/data";
-import { formatCount, fullTimeText, momentText } from "@/lib/format";
+import { formatCount, fullTimeText } from "@/lib/format";
 import { useNow, usePersistentState, useRequest } from "@/lib/hooks";
 import { MEASURED_CAVEAT } from "@/lib/speed";
 import {
@@ -30,21 +30,25 @@ import {
   PERIOD_OPTIONS,
   REVIEW_FILTERS,
   counted,
+  holdOrder,
   isDefaultOutcomes,
   listTotal,
   listedPasses,
   nextReview,
   numbersText,
+  pagedPasses,
   passText,
   passesOf,
   periodRange,
   reviewProgress,
   reviewQuery,
+  rowTimeText,
   signLabel,
   summarySentence,
   toggleOutcome,
   unkeptEvidence,
   type Period,
+  type ReviewAnswer,
   type ReviewFilter,
 } from "@/lib/stops";
 import type { ReviewState, StopOut, StopOutcome } from "@/lib/types";
@@ -52,6 +56,19 @@ import type { ReviewState, StopOut, StopOutcome } from "@/lib/types";
 const PAGE = 10;
 const REFRESH_MS = 15_000;
 const EMPTY: ReadonlySet<number> = new Set();
+/** How long after a press the list may move again: time for the click that the press becomes. */
+const RELEASE_MS = 400;
+
+/** An answer to the list, with what it answers: it stays on screen while the next one is on its way, and must not be taken for it. */
+interface ListAnswer {
+  view: string;
+  limit: number;
+  /** When it was asked for, against the reviews made since. */
+  askedAt: number;
+  rows: StopOut[];
+}
+
+const EMPTY_LIST: ListAnswer = { view: "", limit: 0, askedAt: 0, rows: [] };
 
 /**
  * The passes at the stop signs: how many of each, the list of them, and what a person makes of
@@ -64,13 +81,20 @@ export function StopsCard() {
   const [review, setReview] = useState<ReviewFilter>("all");
   const [sign, setSign] = useState<string>("all");
   const [limit, setLimit] = useState(PAGE);
-  const [answers, setAnswers] = useState<ReadonlyMap<number, StopOut>>(() => new Map());
+  const [answers, setAnswers] = useState<ReadonlyMap<number, ReviewAnswer>>(() => new Map());
   /** The passes reviewed in the view named by `view`: they stay in the list until the view changes. */
   const [kept, setKept] = useState<{ view: string; ids: ReadonlySet<number> }>({ view: "", ids: new Set() });
   const [reviewing, setReviewing] = useState<ReadonlySet<number>>(() => new Set());
   const [problem, setProblem] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<number | null>(null);
-  const zone = useStats().today?.timezone ?? "UTC";
+  /** The pass in the window. The pass itself, not its place in the list: it stays open when newer ones push it off the page. */
+  const [viewing, setViewing] = useState<StopOut | null>(null);
+  /** The rows on show since somebody put a finger or the keyboard in the list: until they leave, it does not move. */
+  const [held, setHeld] = useState<{ view: string; rows: readonly StopOut[] } | null>(null);
+  const listBox = useRef<HTMLDivElement>(null);
+  const pressing = useRef(false);
+  /** The row to put the keyboard on when the list has changed (after Show more, and after the new passes were brought in). */
+  const focusRow = useRef<number | null>(null);
+  const zone = useStats().today?.timezone ?? null; // null until it is known: no time is told in UTC meanwhile
   const now = useNow(60_000); // 0 until the browser has the time: nothing is asked before that
   const { fromMs, toMs } = useMemo(() => periodRange(period, now), [period, now]);
 
@@ -79,33 +103,93 @@ export function StopsCard() {
   const settings = useRequest("settings", (signal) => api.settings(signal));
   const units = settings.data?.units ?? "mph";
 
-  const summary = useRequest(now === 0 ? null : `stops-summary:${fromMs}:${toMs}`, (signal) => api.stopSummary(fromMs, toMs, signal), {
-    refreshMs: REFRESH_MS,
-  });
+  const summary = useRequest(
+    now === 0 ? null : `stops-summary:${fromMs}:${toMs}`,
+    async (signal) => ({ period, totals: await api.stopSummary(fromMs, toMs, signal) }),
+    { refreshMs: REFRESH_MS },
+  );
+  // The numbers of another period are dimmed until this one's come, and not shown at all if they do not.
+  const summaryStale = summary.data !== null && summary.data.period !== period;
+  const totals = summary.data === null || (summaryStale && summary.error !== null) ? null : summary.data.totals;
+
   const query = {
     fromMs,
     toMs,
     outcomes: selected,
     review: reviewQuery(review),
     sign: sign === "all" ? undefined : sign,
-    limit,
   };
-  const listKey = now === 0 || selected.length === 0 ? null : `stops:${JSON.stringify(query)}`;
-  const list = useRequest(listKey, (signal) => api.stops(query, signal), { refreshMs: REFRESH_MS });
   // What is listed is chosen by these; the page of rows and the time window move on without changing the view.
   const view = `${period}|${selected.join(",")}|${review}|${sign}`;
-  const keptHere = kept.view === view ? kept.ids : EMPTY;
-  const rows = useMemo(
-    () => (listKey === null || list.data === null ? [] : listedPasses(list.data, answers, keptHere, limit)),
-    [listKey, list.data, answers, keptHere, limit],
+  /** The view whose list could not be had: the request changes with the minute, and its failure must not come and go with it. */
+  const [failedView, setFailedView] = useState<string | null>(null);
+  const listKey = now === 0 || selected.length === 0 ? null : `stops:${JSON.stringify(query)}:${limit}`;
+  const list = useRequest<ListAnswer>(
+    listKey,
+    async (signal) => {
+      const askedAt = Date.now();
+      try {
+        const rows = await pagedPasses(limit, (count, beforeId) => api.stops({ ...query, limit: count, beforeId }, signal));
+        if (!signal.aborted) setFailedView(null);
+        return { view, limit, askedAt, rows };
+      } catch (error) {
+        if (!signal.aborted) setFailedView(view);
+        throw error;
+      }
+    },
+    { refreshMs: REFRESH_MS },
   );
+  const stale = list.data !== null && list.data.view !== view;
+  const troubled = failedView === view;
+  const failed = troubled && (list.data === null || stale); // nothing to show for this view
+  const keptHere = kept.view === view ? kept.ids : EMPTY;
+  const answer = listKey === null ? EMPTY_LIST : (list.data ?? EMPTY_LIST);
+  const latest = useMemo(() => listedPasses(answer.rows, answer.askedAt, answers, keptHere, answer.limit), [answer, answers, keptHere]);
+  const heldRows = held !== null && held.view === view && !stale ? held.rows : null;
+  const { rows, fresh } = useMemo(() => holdOrder(heldRows, latest), [heldRows, latest]);
+  const more = answer.rows.length >= answer.limit || limit > answer.limit;
+
+  const hold = () => {
+    if (!stale) setHeld((current) => (current?.view === view ? current : { view, rows }));
+  };
+  const focusInList = () => listBox.current?.contains(document.activeElement) ?? false;
+
+  // A press is over when the finger or the button is up, anywhere, and a little later: the click it becomes must find the row still there.
+  useEffect(() => {
+    let timer: number | undefined;
+    const onUp = () => {
+      if (!pressing.current) return;
+      pressing.current = false;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (!pressing.current && !listBox.current?.contains(document.activeElement) && document.querySelector("dialog[open]") === null) setHeld(null);
+      }, RELEASE_MS);
+    };
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+  }, []);
+
+  // The button that was pressed (Show more, Show new) may be gone with the change it made: the keyboard goes on to the row it brought.
+  useEffect(() => {
+    const at = focusRow.current;
+    if (at === null || list.loading) return;
+    focusRow.current = null;
+    const items = [...(listBox.current?.querySelectorAll<HTMLElement>("li > button") ?? [])];
+    if (items.length > at) items[at]?.focus();
+    else if (document.activeElement === null || document.activeElement === document.body) items.at(-1)?.focus(); // nothing came, and the button is gone
+  }, [rows, list.loading]);
 
   async function make(row: StopOut, pressed: ReviewState) {
     setProblem(null);
     setReviewing((current) => new Set(current).add(row.id));
     try {
       const updated = await api.reviewStop(row.id, nextReview(row.review, pressed));
-      setAnswers((current) => new Map(current).set(updated.id, updated));
+      setAnswers((current) => new Map(current).set(updated.id, { row: updated, at: Date.now() }));
       setKept((current) => ({ view, ids: new Set(current.view === view ? current.ids : EMPTY).add(updated.id) }));
       summary.refresh();
       list.refresh();
@@ -120,12 +204,12 @@ export function StopsCard() {
     }
   }
 
-  const viewed = viewing === null ? -1 : rows.findIndex((row) => row.id === viewing);
-  const viewedRow = rows[viewed] ?? null; // null too when the pass has left the list since it was opened
-  const everything = summary.data?.outcomes ?? [];
+  const viewed = viewing === null ? -1 : rows.findIndex((row) => row.id === viewing.id);
+  const viewedRow = viewing === null ? null : (rows[viewed] ?? answers.get(viewing.id)?.row ?? viewing);
+  const everything = totals?.outcomes ?? [];
   const noSigns = profile.data !== null && signs.length === 0;
-  const nothingEver = noSigns && everything.every((totals) => totals.total === 0);
-  const total = summary.data ? listTotal(summary.data, selected, review, sign !== "all") : null;
+  const nothingEver = noSigns && everything.every((one) => one.total === 0);
+  const total = totals === null || summaryStale ? null : listTotal(totals, selected, review, sign !== "all");
   const changed = !isDefaultOutcomes(selected) || review !== "all" || sign !== "all";
   const unkept = settings.data ? unkeptEvidence(settings.data, selected) : [];
   const anyPicture = rows.some((row) => row.snapshot_url !== null || row.clip_url !== null);
@@ -140,10 +224,10 @@ export function StopsCard() {
   return (
     <Card>
       <CardHeader>
-        <div>
+        <div className="min-w-0 flex-1 basis-60">
           <CardTitle>Stop signs</CardTitle>
           <CardSubtitle data-testid="stops-headline">
-            {summary.data ? summarySentence(summary.data) : summary.error !== null ? "The numbers could not be loaded." : "Loading…"}
+            {totals !== null && !summaryStale ? summarySentence(totals) : summary.error !== null ? "The numbers could not be loaded." : "Loading…"}
           </CardSubtitle>
         </div>
         <Segmented
@@ -171,9 +255,9 @@ export function StopsCard() {
             {/* The tiles are the one control for which outcomes to list: each can be pressed on or off. */}
             <ul aria-label="Outcomes" className="grid grid-cols-2 gap-2 md:grid-cols-4">
               {OUTCOMES.map((outcome) => {
-                const totals = everything.find((candidate) => candidate.outcome === outcome);
+                const mine = everything.find((candidate) => candidate.outcome === outcome);
                 const pressed = selected.includes(outcome);
-                const progress = totals && outcome !== "stopped" ? reviewProgress(totals) : null;
+                const progress = mine && outcome !== "stopped" ? reviewProgress(mine) : null;
                 const Icon = OUTCOME_ICON[outcome];
                 return (
                   <li key={outcome}>
@@ -189,23 +273,23 @@ export function StopsCard() {
                         pressed ? "border-accent bg-accent-wash text-ink" : "border-edge bg-surface text-ink-2 hover:bg-sunken",
                       )}
                     >
-                      <span className="flex items-center gap-1.5 text-sm">
-                        <Icon className="size-4 shrink-0" style={{ color: OUTCOME_COLOR[outcome] }} aria-hidden="true" />
+                      <span className="flex items-start gap-1.5 text-sm">
+                        <Icon className="mt-0.5 size-4 shrink-0" style={{ color: OUTCOME_COLOR[outcome] }} aria-hidden="true" />
                         {OUTCOME_LABEL[outcome]}
-                        <span className="ml-auto grid size-4 place-items-center" aria-hidden="true">
+                        <span className="ml-auto mt-0.5 grid size-4 shrink-0 place-items-center" aria-hidden="true">
                           {pressed && <Check className="size-4 text-accent" />}
                         </span>
                       </span>
-                      <span className={cn(METRIC_SIZE.tile, "mt-1 tabular-nums")} data-testid={`outcome-${outcome}`}>
-                        {totals ? formatCount(counted(totals)) : "–"}
+                      <span className={cn(METRIC_SIZE.tile, "mt-1 tabular-nums transition-opacity", summaryStale && "opacity-60")} data-testid={`outcome-${outcome}`}>
+                        {mine ? formatCount(counted(mine)) : "–"}
                       </span>
                       {/* Said only once a review has begun: before that it would repeat the number above it on every tile. */}
                       {progress !== null && progress.reviewed > 0 && (
                         <span className="mt-2 block">
                           <span className="block h-1 w-full overflow-hidden rounded-full bg-sunken" aria-hidden="true">
-                            <span className="block h-full rounded-full bg-accent" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
+                            <span data-mark className="block h-full rounded-full bg-accent" style={{ width: `${Math.round(progress.fraction * 100)}%` }} />
                           </span>
-                          <span className="mt-1 block text-xs text-ink-3">{progress.waiting === 0 ? "All reviewed" : `${formatCount(progress.waiting)} need review`}</span>
+                          <span className="mt-1 block text-xs text-ink-2">{progress.waiting === 0 ? "All reviewed" : `${formatCount(progress.waiting)} need review`}</span>
                         </span>
                       )}
                     </button>
@@ -251,7 +335,7 @@ export function StopsCard() {
                       setSign(event.target.value);
                       setLimit(PAGE);
                     }}
-                    className="h-8 rounded-lg border border-baseline bg-surface px-2 text-sm text-ink pointer-coarse:h-10"
+                    className="h-8 min-w-0 max-w-full rounded-lg border border-field bg-surface px-2 text-sm text-ink pointer-coarse:h-10"
                   >
                     <option value="all">All stop signs</option>
                     {signs.map((one) => (
@@ -282,8 +366,8 @@ export function StopsCard() {
               </p>
             )}
 
-            {listKey === null ? null : list.error !== null && list.data === null ? (
-              <p className="text-sm text-ink-2">
+            {listKey === null ? null : failed ? (
+              <p role="alert" className="text-sm text-ink-2" data-testid="stops-failed">
                 The passes could not be loaded.{" "}
                 <Button size="sm" variant="ghost" onClick={list.refresh}>
                   Try again
@@ -292,38 +376,90 @@ export function StopsCard() {
             ) : list.data === null ? (
               <p className="text-sm text-ink-2">Loading…</p>
             ) : rows.length === 0 ? (
-              <p className="py-4 text-sm text-ink-2" data-testid="stops-empty">
-                {review !== "all" || sign !== "all"
-                  ? "Nothing matches that."
-                  : selected.length === OUTCOMES.length || isDefaultOutcomes(selected)
-                    ? "Nothing needs review in this time."
-                    : "None of those in this time."}
+              <p className={cn("py-4 text-sm text-ink-2", stale && "opacity-60")} data-testid="stops-empty">
+                {stale
+                  ? "Loading…"
+                  : review !== "all" || sign !== "all"
+                    ? "Nothing matches that."
+                    : selected.length === OUTCOMES.length || isDefaultOutcomes(selected)
+                      ? "Nothing needs review in this time."
+                      : "None of those in this time."}
               </p>
             ) : (
-              <div>
-                <ol aria-label="Passes at stop signs" className="flex flex-col" aria-busy={list.loading}>
-                  {rows.map((row) => (
-                    <StopRow
-                      key={row.id}
-                      row={row}
-                      zone={zone}
-                      now={now}
-                      units={units}
-                      sign={signLabel(profile.data?.profile ?? null, row.sign)}
-                      showSign={signs.length > 1}
-                      pictureSlot={anyPicture}
-                      busy={reviewing.has(row.id)}
-                      onReview={(pressed) => void make(row, pressed)}
-                      onOpen={() => setViewing(row.id)}
-                    />
-                  ))}
-                </ol>
+              <div className={cn("transition-opacity", stale && "opacity-60")}>
+                {/* While a finger is down here or the keyboard is in here the rows keep their places, and what is newer waits behind the button. */}
+                <div
+                  ref={listBox}
+                  onPointerDown={() => {
+                    pressing.current = true;
+                    hold();
+                  }}
+                  onFocus={hold}
+                  onBlur={(event) => {
+                    const inside = event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget);
+                    if (!inside && !pressing.current && viewing === null) setHeld(null);
+                  }}
+                >
+                  {/* The button's line is always there, so that its coming does not move the rows under a finger. */}
+                  <div className="mb-1 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1 pointer-coarse:min-h-10">
+                    <ReviewKey />
+                    {fresh > 0 && (
+                      <Button
+                        size="sm"
+                        data-testid="stops-new"
+                        onClick={() => {
+                          focusRow.current = 0;
+                          setHeld(null);
+                        }}
+                      >
+                        <ArrowUp className="size-4" aria-hidden="true" />
+                        Show {formatCount(fresh)} new
+                      </Button>
+                    )}
+                  </div>
+                  <ol aria-label="Passes at stop signs" className="flex flex-col" aria-busy={list.loading || stale}>
+                    {rows.map((row) => (
+                      <StopRow
+                        key={row.id}
+                        row={row}
+                        zone={zone}
+                        now={now}
+                        units={units}
+                        sign={signLabel(profile.data?.profile ?? null, row.sign)}
+                        showSign={signs.length > 1}
+                        pictureSlot={anyPicture}
+                        busy={reviewing.has(row.id)}
+                        onReview={(pressed) => void make(row, pressed)}
+                        onOpen={() => {
+                          hold();
+                          setViewing(row);
+                        }}
+                      />
+                    ))}
+                  </ol>
+                </div>
                 <div className="mt-3 flex flex-wrap items-center gap-3 text-sm text-ink-2">
-                  <span>{total === null ? `Showing ${rows.length}` : `Showing ${rows.length} of ${formatCount(Math.max(total, rows.length))}`}</span>
-                  {rows.length >= limit && (
-                    <Button size="sm" onClick={() => setLimit((current) => current + PAGE)}>
+                  <span>{total === null ? `Showing ${rows.length}` : `Showing ${formatCount(rows.length)} of ${formatCount(Math.max(total, rows.length))}`}</span>
+                  {more && (
+                    <Button
+                      size="sm"
+                      aria-disabled={limit > answer.limit && list.loading}
+                      onClick={() => {
+                        if (limit > answer.limit && list.loading) return;
+                        focusRow.current = rows.length;
+                        setLimit(answer.limit + PAGE);
+                      }}
+                    >
                       Show more
                     </Button>
+                  )}
+                  {troubled && (
+                    <span role="status" className="inline-flex flex-wrap items-center gap-2" data-testid="stops-refresh-failed">
+                      {limit > answer.limit ? "The next passes could not be loaded." : "The list could not be brought up to date."}
+                      <Button size="sm" variant="ghost" onClick={list.refresh}>
+                        Try again
+                      </Button>
+                    </span>
                   )}
                 </div>
                 {rows.some((row) => row.calibrated) && (
@@ -344,10 +480,13 @@ export function StopsCard() {
           units={units}
           busy={reviewing.has(viewedRow.id)}
           newer={rows[viewed - 1] ?? null}
-          older={rows[viewed + 1] ?? null}
-          onShow={(row) => setViewing(row.id)}
+          older={viewed === -1 ? null : (rows[viewed + 1] ?? null)}
+          onShow={setViewing}
           onReview={(pressed) => void make(viewedRow, pressed)}
-          onClose={() => setViewing(null)}
+          onClose={() => {
+            setViewing(null);
+            if (!focusInList()) setHeld(null); // the browser has given the focus back to the row by now, if it could
+          }}
         />
       )}
     </Card>
@@ -372,7 +511,7 @@ function StopRow({
   onOpen,
 }: {
   row: StopOut;
-  zone: string;
+  zone: string | null;
   now: number;
   units: "mph" | "kmh";
   sign: string;
@@ -394,9 +533,10 @@ function StopRow({
       <button
         type="button"
         onClick={onOpen}
-        aria-label={`${row.clip_url !== null ? "Watch the clip of" : hasPicture ? "Look at the picture of" : "Open"} the ${what}`}
         className="group -ml-2 flex min-w-0 flex-1 items-center gap-3 rounded-lg px-2 py-1 text-left transition-colors hover:bg-sunken"
       >
+        {/* What pressing it does, and then the row as it is written: the name of the button holds all that is seen on it. */}
+        <span className="sr-only">{row.clip_url !== null ? "Watch the clip: " : hasPicture ? "Look at the picture: " : "Open: "}</span>
         {pictureSlot && (
           <span className="relative block h-9 w-16 shrink-0 overflow-hidden rounded-md bg-sunken">
             {row.snapshot_url !== null && (
@@ -410,15 +550,18 @@ function StopRow({
             )}
           </span>
         )}
+        {/* With room for one line, the time, the kind and the outcome are columns: a list is read down as much as across. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
-          <time className="tabular-nums text-ink" dateTime={new Date(row.t).toISOString()} title={fullTimeText(row.t, zone)}>
-            {momentText(row.t, zone, now)}
+          <time className="tabular-nums text-ink lg:w-36" dateTime={new Date(row.t).toISOString()} title={zone === null ? undefined : fullTimeText(row.t, zone)}>
+            {rowTimeText(row.t, zone, now)}
           </time>
-          <span className="inline-flex items-center gap-1.5 text-ink">
+          <span className="inline-flex items-center gap-1.5 text-ink lg:w-28">
             <ClassIcon name={kind} />
             {classSingular(kind)}
           </span>
-          <StatusBadge level={OUTCOME_LEVEL[row.outcome]}>{OUTCOME_LABEL[row.outcome]}</StatusBadge>
+          <span className="lg:w-40">
+            <StatusBadge level={OUTCOME_LEVEL[row.outcome]}>{OUTCOME_LABEL[row.outcome]}</StatusBadge>
+          </span>
           {showSign && <span className="truncate text-ink-2">{sign}</span>}
           <span className="text-ink-3">{numbersText(row, units)}</span>
         </span>

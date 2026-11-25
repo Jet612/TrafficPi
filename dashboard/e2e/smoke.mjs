@@ -763,7 +763,7 @@ try {
       await page.getByTestId("stops-measured-caveat").waitFor();
       assert.match(await page.getByTestId("stops-measured-caveat").innerText(), /has not yet been checked against a vehicle of known speed/);
       // opened, the window tells the fastest as well, and says the same
-      await measuredRow().first().getByRole("button", { name: /^(Watch the clip of|Look at the picture of|Open) the / }).click();
+      await measuredRow().first().getByRole("button", { name: /^(Watch the clip|Look at the picture|Open): / }).click();
       const window_ = page.getByRole("dialog");
       await window_.waitFor();
       assert.match(await window_.innerText(), /slowest .* fastest (\d+ (mph|km\/h)|almost still)/);
@@ -1070,12 +1070,50 @@ try {
       // pinned by its time: a review asks for the list again, and a newer pass may be on top of it by then
       const confirmedWhen = await rowsOf().first().locator("time").getAttribute("datetime");
       const second = rowsOf().filter({ has: page.locator(`time[datetime="${confirmedWhen}"]`) }).first();
-      await second.getByRole("button", { name: /^Confirm: / }).click();
+      // pressed with the keyboard: the button it was on goes with the press, and the focus goes on to the one that takes its place
+      const focused = () => page.evaluate(() => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.tagName ?? "");
+      await second.getByRole("button", { name: /^Confirm: .* (that (rolled through|did not stop)|with an unclear pass) at / }).focus();
+      await page.keyboard.press("Enter");
       await eventually(async () => assert.equal(await second.getAttribute("data-review"), "confirmed"));
+      await eventually(async () => assert.match(await focused(), /^Undo the review: /), "after Confirm the keyboard is on Undo");
       assert.match(await second.innerText(), /Confirmed/, "the row says it was confirmed");
       assert.equal(await second.getByRole("button", { name: /^False alarm: / }).count(), 0, "a reviewed pass has its state and an Undo, not the two buttons");
-      await second.getByRole("button", { name: /^Undo the review: / }).click(); // leave things as they were
+      await page.keyboard.press("Enter"); // leave things as they were
       await eventually(async () => assert.equal(await second.getAttribute("data-review"), "none"));
+      await eventually(async () => assert.match(await focused(), /^Confirm: /), "after Undo the keyboard is on Confirm");
+
+      // with the keyboard in the list its rows keep their places, and the newer passes wait behind a button that brings them in
+      const places = () => rowsOf().evaluateAll((items) => items.map((item) => item.querySelector("time")?.dateTime));
+      const held = await places();
+      const showNew = page.getByTestId("stops-new");
+      await showNew.waitFor({ timeout: 60_000 }); // the made-up street passes a vehicle every few seconds, and the list is asked again every 15 s
+      assert.deepEqual(await places(), held, "the rows have not moved");
+      assert.match(await showNew.innerText(), /^Show \d+ new$/);
+      await showNew.focus();
+      await page.keyboard.press("Enter");
+      await eventually(async () => assert.notDeepEqual(await places(), held), "the newer passes are in the list");
+      await eventually(async () => assert.equal(await page.evaluate(() => document.activeElement?.closest("li")?.querySelector("time")?.dateTime ?? ""), (await places())[0]), "and the keyboard is on the first of them");
+
+      // Show more: the keyboard goes on to the first row it brought
+      const before = await rowsOf().count();
+      const showMore = page.getByRole("button", { name: "Show more", exact: true });
+      if ((await showMore.count()) > 0) {
+        await showMore.focus();
+        await page.keyboard.press("Enter");
+        await eventually(async () => assert.ok((await rowsOf().count()) > before), "more passes are listed");
+        await eventually(async () => assert.notEqual(await page.evaluate(() => document.activeElement?.closest("li") === null), true), "the keyboard is in the list");
+      }
+
+      // a filter whose passes cannot be had says so, and does not leave the old ones standing under it
+      await page.route(/\/api\/stops\?.*review=confirmed/, (route) => route.fulfill({ status: 503, contentType: "application/json", body: '{"detail":"try later"}' }));
+      await page.getByRole("button", { name: "Confirmed", exact: true }).click();
+      await page.getByTestId("stops-failed").waitFor();
+      assert.equal(await rowsOf().count(), 0, "the rows of the filter before are gone");
+      await page.unroute(/\/api\/stops\?.*review=confirmed/);
+      await page.getByTestId("stops-failed").getByRole("button", { name: "Try again" }).click();
+      await page.getByTestId("stops-failed").waitFor({ state: "detached" });
+      await page.getByRole("button", { name: "All", exact: true }).click();
+      await eventually(async () => assert.ok((await rowsOf().count()) >= 1));
 
       // the period is kept
       await page.getByRole("button", { name: "7 days", exact: true }).click();
@@ -1088,13 +1126,16 @@ try {
     await step("a pass that needs review has its picture and clip, which open in a window where it can be reviewed", async () => {
       await goTo("Review");
       const passes = page.getByRole("list", { name: "Passes at stop signs" });
-      const clipButtons = () => passes.getByRole("button", { name: /^Watch the clip of the / });
+      const clipButtons = () => passes.getByRole("button", { name: /^Watch the clip: / });
       // The vision service writes the picture and the clip a few seconds after the pass, and the list is asked again every 15 s.
       await eventually(async () => assert.ok((await clipButtons().count()) >= 1, "a pass is listed with its clip"), "evidence is kept of a pass", 90_000);
 
-      const name = await clipButtons().first().getAttribute("aria-label");
-      assert.ok(name, "the thumbnail says which pass it is of");
-      const opener = passes.getByRole("button", { name }); // by its name: the list may be asked again, and the newest change
+      // The button's name is the row as it is written, the outcome included (WCAG 2.5.3); which one it is, by its time: the list may be asked again, and the newest change.
+      const named = await clipButtons().first().evaluate((button) => ({ label: button.getAttribute("aria-label"), text: button.textContent ?? "" }));
+      assert.equal(named.label, null, "no other name hides what is written in the row");
+      assert.match(named.text, /^Watch the clip: .*(Rolled through|Did not stop|Unclear)/, "the name says what became of the pass");
+      const openedWhen = await clipButtons().first().locator("time").getAttribute("datetime");
+      const opener = passes.getByRole("listitem").filter({ has: page.locator(`time[datetime="${openedWhen}"]`) }).first().getByRole("button", { name: /^Watch the clip: / });
       const picture = opener.locator("img");
       await eventually(async () => assert.ok((await picture.evaluate((img) => img.complete && img.naturalWidth)) >= 320, "the picture has loaded"));
       const snapshotUrl = await picture.getAttribute("src");
@@ -1245,6 +1286,8 @@ try {
       // the hours: a chart with columns, the same numbers as a table, and the shares of each column
       const hours = page.getByTestId("data-stops-by-hour");
       await eventually(async () => assert.ok((await hours.locator(".recharts-bar-rectangle").count()) > 0, "the chart has columns"));
+      const unnamed = await page.locator('[role="application"]').evaluateAll((charts) => charts.filter((chart) => !chart.getAttribute("aria-label")).length);
+      assert.equal(unnamed, 0, "every chart that the Tab key stops at has a name");
       assert.equal(await hours.getByRole("button", { name: "Chart", exact: true }).count(), 0, "one control for the view: count, share or table");
       await hours.getByRole("button", { name: "Share", exact: true }).click();
       await hours.getByText("100%", { exact: true }).first().waitFor();
@@ -1361,6 +1404,18 @@ try {
     await page.getByRole("button", { name: "Try again" }).click();
     await page.getByTestId("data-traffic-counted").waitFor();
     assert.equal(await page.getByText("The traffic numbers could not be loaded.").count(), 0, "the failure is gone once it works");
+    // nothing counted: one sentence, and not two blank charts
+    await page.route(trafficRoute, async (route) => {
+      const response = await route.fetch();
+      const real = await response.json();
+      const none = (rows) => rows.map((row) => ({ ...row, total: 0, by_class: {} }));
+      await route.fulfill(json({ ...real, total: 0, removed: 0, by_class: {}, lines: [], by_hour: none(real.by_hour), by_day: none(real.by_day), by_weekday: none(real.by_weekday) }));
+    });
+    await page.reload();
+    await page.getByTestId("data-traffic-none").waitFor();
+    assert.match(await page.getByTestId("data-traffic-none").innerText(), /^No counting line is set up yet\./);
+    assert.equal(await page.getByTestId("data-traffic-by-hour").count(), 0, "no chart of nothing");
+    await page.unroute(trafficRoute);
     await page.unroute(profileRoute);
     await page.unroute(stopsRoute);
     await page.reload();
@@ -2015,8 +2070,45 @@ try {
       await phone.getByRole("button", { name: "Sign out" }).waitFor();
       await phone.keyboard.press("Escape");
       await phone.getByRole("button", { name: "Sign out" }).waitFor({ state: "hidden" });
+      assert.equal(await phone.evaluate(() => document.activeElement?.getAttribute("aria-label")), "Account", "Escape gives the focus back to the button");
     } finally {
       await phoneContext.close();
+    }
+  });
+
+  await step("on a tablet held upright and on a narrow phone no page scrolls sideways, and the header keeps the words of the status", async () => {
+    // Live at 320 px is left out: its table of lines (crossings-card) is wider than that.
+    const everyPage = [["/", "Live"], ["/review/", "Review"], ["/data/", "Data"], ["/setup/", "Setup"], ["/system/", "System"]];
+    for (const [width, pages] of [[768, everyPage], [320, everyPage.slice(1)]]) {
+      const smallContext = await browser.newContext({ viewport: { width, height: 800 }, storageState: await context.storageState(), hasTouch: true });
+      try {
+        const small = await smallContext.newPage();
+        small.setDefaultTimeout(20_000);
+        small.on("pageerror", (error) => problems.push(`uncaught (${width} px): ${error.message}`));
+        for (const [path, heading] of pages) {
+          await small.goto(`${base}${path}`);
+          await small.getByRole("heading", { level: 1, name: heading }).waitFor({ state: "attached" });
+          await small.waitForTimeout(1500); // the cards fill in
+          const found = await small.evaluate(() => {
+            const status = document.querySelector("[data-testid=status-text]")?.getBoundingClientRect();
+            const bar = document.querySelector("nav[aria-label=Pages].fixed")?.getBoundingClientRect();
+            const header = [...document.querySelectorAll("header [data-testid=status-text], header button")].filter((el) => el.getBoundingClientRect().width > 0).map((el) => el.getBoundingClientRect());
+            return {
+              sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+              status: status?.width ?? 0,
+              barTop: bar?.top ?? 0,
+              cutOff: header.filter((box) => box.right > document.documentElement.clientWidth).length,
+              end: document.documentElement.scrollHeight - (document.querySelector("main")?.lastElementChild?.getBoundingClientRect().bottom ?? 0) - window.scrollY,
+            };
+          });
+          assert.ok(found.sideways <= 1, `${heading} at ${width} px: the page scrolls sideways by ${found.sideways} px`);
+          assert.ok(found.status >= 24, `${heading} at ${width} px: the status text is ${found.status} px wide`);
+          assert.equal(found.cutOff, 0, `${heading} at ${width} px: nothing in the header is cut off`);
+          assert.ok(found.barTop > 0 && found.end >= 800 - found.barTop, `${heading} at ${width} px: the end of the page is clear of the bar of pages`);
+        }
+      } finally {
+        await smallContext.close();
+      }
     }
   });
 
@@ -2482,7 +2574,12 @@ try {
     }
     assert.match(await episodes.getByTestId("system-history-summary").innerText(), /Throttled (once|\d+ times), .*up to 8\d\.\d °C/, "one line sums up what happened");
     assert.match(await episodes.getByRole("table").innerText(), /8\d\.\d °C/, "and the table says how hot each slowdown got");
-    assert.equal(await card.locator(".recharts-wrapper").count(), 2, "a chart of the temperature and one of the frame rate");
+    await eventually(async () => assert.equal(await card.locator(".recharts-wrapper").count(), 2, "a chart of the temperature and one of the frame rate"));
+    assert.deepEqual(
+      await card.locator('[role="application"]').evaluateAll((charts) => charts.map((chart) => (chart.getAttribute("aria-label") ?? "").split(",")[0])),
+      ["Temperature", "Frame rate"],
+      "each has a name at its Tab stop",
+    );
     assert.ok((await card.locator(".recharts-line-curve").count()) >= 2, "lines are drawn");
     await shot("system-history");
 

@@ -2,9 +2,13 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/cn";
 
-/** The look of a button, for a link that is shaped like one (a download, say). */
+/**
+ * The look of a button, for a link that is shaped like one (a download, say). A button that the keyboard
+ * may be on when it stops working is `aria-disabled`, not `disabled`: a browser takes the focus away
+ * from a disabled button, and the next Tab would start at the top of the page. Its handler does nothing then.
+ */
 export const button = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors disabled:pointer-events-none",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg text-sm font-medium transition-colors disabled:pointer-events-none aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
   {
     variants: {
       variant: {

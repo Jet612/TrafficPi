@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { StackedChartCard } from "@/components/stacked-chart";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { StatTile } from "@/components/ui/stat";
 import { cn } from "@/lib/cn";
 import { formatCount, hourRange } from "@/lib/format";
@@ -54,12 +54,12 @@ export function SpeedStatsSection({ stats, busy }: { stats: SpeedStats; busy: bo
         <CardHeader>
           <div>
             <CardTitle as="h3">How fast</CardTitle>
-            <p className="mt-0.5 text-sm text-ink-2">
+            <CardSubtitle>
               Vehicles that crossed a counting line, in {units === "mph" ? "miles" : "kilometres"} an hour. {coverageText(stats)}
-            </p>
+            </CardSubtitle>
           </div>
         </CardHeader>
-        <CardBody className={cn("grid gap-4 transition-opacity", busy && "opacity-60")}>
+        <CardBody className={cn("grid grid-cols-1 gap-4 transition-opacity", busy && "opacity-60")}>
           <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile label="Average" value={speedValue(figures.mean, units)} note={`over ${plural(figures.count, "vehicle")}`} />
             <StatTile label="Median" value={speedValue(figures.median, units)} note="half went faster" />
@@ -91,7 +91,7 @@ export function SpeedStatsSection({ stats, busy }: { stats: SpeedStats; busy: bo
         testId="data-speeds-histogram"
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ByLine stats={stats} busy={busy} />
         <ByHour stats={stats} busy={busy} days={days} />
       </div>

@@ -41,7 +41,6 @@ import { useNow } from "@/lib/hooks";
 import { OUTCOMES, OUTCOME_LABEL, signLabel } from "@/lib/stops";
 import type { Profile, StopOutcome, StopStats } from "@/lib/types";
 
-
 const plural = (n: number, one: string, many = `${one}s`) => `${formatCount(n)} ${n === 1 ? one : many}`;
 const percentOf = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
 
@@ -139,7 +138,7 @@ function HowDriversDid({ stats, period, busy }: { stats: StopStats; period: Data
           </CardSubtitle>
         </div>
       </CardHeader>
-      <CardBody className={cn("grid gap-4 transition-opacity", busy && "opacity-60")}>
+      <CardBody className={cn("grid grid-cols-1 gap-4 transition-opacity", busy && "opacity-60")}>
         <ul aria-label="Share of the vehicles by what they did" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {OUTCOMES.map((outcome) => (
             <OutcomeTile key={outcome} outcome={outcome} counts={stats.totals} before={stats.previous} beforeText={before} />
@@ -228,7 +227,7 @@ function Highlights({ stats }: { stats: StopStats }) {
   if (misses) {
     facts.push({
       key: "most-misses",
-      label: "Most that did not fully stop",
+      label: "Hour with the most that did not fully stop",
       value: hourRange(misses.item.hour),
       note: `${plural(misses.value, "vehicle")} rolled through or did not stop`,
     });
@@ -271,7 +270,7 @@ function Highlights({ stats }: { stats: StopStats }) {
         {facts.length === 0 ? (
           <p className="text-sm text-ink-2">Nothing to pick out yet.</p>
         ) : (
-          <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className={cn("grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2", facts.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
             {facts.map((fact) => (
               <div key={fact.key} data-testid={`fact-${fact.key}`}>
                 <dt className="text-sm text-ink-2">{fact.label}</dt>
@@ -452,7 +451,7 @@ function ReviewCount({ label, value }: { label: string; value: number }) {
   return (
     <div>
       <dt className="text-sm text-ink-2">{label}</dt>
-      <dd className="mt-0.5 text-2xl font-semibold text-ink">{formatCount(value)}</dd>
+      <dd className={cn(METRIC_SIZE.small, "mt-0.5 text-ink")}>{formatCount(value)}</dd>
     </div>
   );
 }

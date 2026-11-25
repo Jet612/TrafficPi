@@ -1,18 +1,7 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
-import {
-  Bar,
-  BarChart,
-  BarStack,
-  CartesianGrid,
-  ReferenceDot,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-  type TooltipContentProps,
-} from "recharts";
+import { useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import type { LucideIcon } from "lucide-react";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { ClassIcon } from "@/components/ui/class-icon";
@@ -21,17 +10,10 @@ import { cn } from "@/lib/cn";
 import { asShares, peak, trimEmptyLead, type ChartRow, type ChartSeries } from "@/lib/data";
 import { formatCount } from "@/lib/format";
 import { axisTicks, axisWidth, niceMax } from "@/lib/hourly";
+import { countField, shareField, type DataRow } from "@/lib/stacked";
 
-const TICK = { fill: "var(--ink-2)", fontSize: 12 } as const;
-
-/** A column of the chart as Recharts gets it: the row's words, then each series' count (`c:`) and share (`s:`). */
-type DataRow = { id: string; label: string; title: string; total: number } & { [field: `${"c" | "s"}:${string}`]: number };
-
-const countField = (key: string) => `c:${key}` as const;
-const shareField = (key: string) => `s:${key}` as const;
-
-const percent = (n: number) => `${Math.round(n)}%`;
-const plural = (n: number, unit: string) => `${formatCount(n)} ${unit}${n === 1 ? "" : "s"}`;
+/** The charts' code is loaded with the first chart that is drawn; until then, nothing as tall (the card does not jump). */
+const StackedPlot = dynamic(() => import("@/components/stacked-plot").then((module) => module.StackedPlot), { ssr: false });
 
 /** What a `StackedChartCard` shows, and how. */
 export interface StackedChartProps {
@@ -112,12 +94,12 @@ export function StackedChartCard({
   const max = shares ? 100 : niceMax(highest?.value ?? 0);
   const ticks = shares ? [0, 25, 50, 75, 100] : axisTicks(max);
   const empty = highest === null;
-  const describedBy = useId();
 
   return (
     <Card data-testid={testId} aria-busy={busy}>
       <CardHeader>
-        <div>
+        {/* A long subtitle wraps, and leaves the control beside it as it is on the other cards. */}
+        <div className="min-w-0 flex-1 basis-60">
           <CardTitle as="h3">{title}</CardTitle>
           {(subtitle || began) && (
             <CardSubtitle>
@@ -148,57 +130,27 @@ export function StackedChartCard({
       <CardBody className={cn("transition-opacity", busy && "opacity-60")}>
         {view === "table" ? (
           <ChartTable rows={allRows} series={series} firstColumn={firstColumn} caption={title} extraColumns={extraColumns} />
+        ) : empty ? (
+          // No axes around nothing: a big blank chart looks broken, and says no more than the sentence does.
+          <p className="py-2 text-sm text-ink-2">{emptyText}.</p>
         ) : (
           <>
             {series.length > 1 && <Legend series={series} icons={icons} kinds={kinds} />}
-            <p className="sr-only" id={describedBy}>
-              {summary} Switch to the table for every value.
-            </p>
-            <div className="relative h-[260px]" aria-describedby={describedBy}>
-              {empty && <p className="pointer-events-none absolute inset-0 z-10 grid place-items-center pb-8 text-sm text-ink-2">{emptyText}</p>}
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={data} margin={{ top: 22, right: 4, bottom: 0, left: 0 }} barCategoryGap="22%">
-                  <CartesianGrid vertical={false} stroke="var(--grid)" strokeWidth={1} />
-                  <XAxis dataKey="label" interval={interval} tickLine={false} tick={TICK} stroke="var(--baseline)" tickMargin={6} />
-                  <YAxis
-                    width={axisWidth(max, shares)}
-                    domain={[0, max]}
-                    ticks={ticks}
-                    allowDecimals={false}
-                    tickLine={false}
-                    axisLine={false}
-                    tick={TICK}
-                    tickFormatter={(value: number) => (shares ? `${value}%` : formatCount(value))}
-                  />
-                  <Tooltip
-                    isAnimationActive={false}
-                    cursor={{ fill: "var(--ink)", fillOpacity: 0.06 }}
-                    content={(props) => <ChartTooltip {...props} series={series} unit={unit} kinds={kinds} />}
-                  />
-                  <BarStack radius={[4, 4, 0, 0]}>
-                    {series.map((one) => (
-                      <Bar
-                        key={one.key}
-                        dataKey={shares ? shareField(one.key) : countField(one.key)}
-                        fill={one.color}
-                        stroke="var(--surface)"
-                        strokeWidth={2}
-                        maxBarSize={maxBar}
-                        isAnimationActive={false}
-                      />
-                    ))}
-                  </BarStack>
-                  {!shares && highest && (
-                    <ReferenceDot
-                      x={highest.item.label}
-                      y={highest.value}
-                      r={0}
-                      stroke="none"
-                      label={{ value: formatCount(highest.value), position: "top", fill: "var(--ink)", fontSize: 12, fontWeight: 600 }}
-                    />
-                  )}
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="h-[260px]">
+              <StackedPlot
+                data={data}
+                series={series}
+                unit={unit}
+                kinds={kinds}
+                shares={shares}
+                max={max}
+                ticks={ticks}
+                axisWidth={axisWidth(max, shares)}
+                interval={interval}
+                maxBar={maxBar}
+                highest={highest && { label: highest.item.label, value: highest.value }}
+                name={`${title}. ${summary} Switch to the table for every value.`}
+              />
             </div>
           </>
         )}
@@ -226,33 +178,6 @@ function Legend({ series, icons, kinds }: { series: readonly ChartSeries[]; icon
         );
       })}
     </ul>
-  );
-}
-
-function ChartTooltip({ active, payload, series, unit, kinds }: TooltipContentProps & { series: readonly ChartSeries[]; unit: string; kinds: boolean }) {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]?.payload as DataRow | undefined;
-  if (!row) return null;
-  const present = [...series].reverse().filter((one) => (row[countField(one.key)] ?? 0) > 0); // the top of the stack first
-  return (
-    <div className="min-w-48 rounded-lg border border-edge bg-surface px-3 py-2.5 text-sm shadow-lg">
-      <p className="text-ink-2">{row.title}</p>
-      <p className="mt-0.5 text-base font-semibold text-ink">{row.total === 0 ? `No ${unit}s` : plural(row.total, unit)}</p>
-      {present.length > 0 && (
-        <ul className="mt-1.5 flex flex-col gap-1">
-          {present.map((one) => (
-            <li key={one.key} className="flex items-center gap-2">
-              {kinds ? <ClassIcon name={one.key} /> : <span className="h-[3px] w-3 shrink-0 rounded-full" style={{ background: one.color }} aria-hidden="true" />}
-              <span className="text-ink-2">{one.label}</span>
-              <span className="ml-auto pl-3 font-medium tabular-nums text-ink">
-                {formatCount(row[countField(one.key)] ?? 0)}
-                <span className="ml-1.5 font-normal text-ink-2">{percent(row[shareField(one.key)] ?? 0)}</span>
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
   );
 }
 

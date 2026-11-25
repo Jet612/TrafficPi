@@ -46,8 +46,24 @@ const textPairs: [string, string][] = [
   ["--ink-2", "--sunken"],
   ["--ink-3", "--sunken"],
   ["--accent-ink", "--accent"], // text on a primary button
-  ["--accent", "--surface"], // an accent-coloured link
+  ["--accent-text", "--surface"], // an accent-coloured link
+  ["--accent-text", "--page"],
+  ["--accent-text", "--sunken"],
   ["--good-ink", "--surface"],
+  ["--critical-ink", "--surface"], // what is wrong with a field
+  ["--critical-ink", "--sunken"],
+  ["--ink", "--accent-wash"], // a chosen option
+  ["--ink-2", "--accent-wash"], // a count inside a chosen chip
+];
+
+/** What is not text but has to be seen: the edge of a control, and the edge of a chosen one (WCAG 1.4.11). */
+const nonTextPairs: [string, string][] = [
+  ["--field", "--surface"], // a text field, a select, a switch that is off
+  ["--field", "--page"],
+  ["--field", "--sunken"],
+  ["--accent", "--surface"], // the edge of a chosen option
+  ["--accent", "--accent-wash"], // the same edge from the inside; a meter's fill on its track
+  ["--accent", "--page"],
 ];
 
 describe.each([
@@ -58,12 +74,8 @@ describe.each([
     expect(contrast(theme[foreground]!, theme[background]!)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("keeps the meter's fill apart from its track", () => {
-    expect(contrast(theme["--accent"]!, theme["--accent-wash"]!)).toBeGreaterThanOrEqual(3);
-  });
-
-  it("keeps the accent visible as a control on the surface", () => {
-    expect(contrast(theme["--accent"]!, theme["--surface"]!)).toBeGreaterThanOrEqual(3);
+  it.each(nonTextPairs)("%s beside %s has at least 3:1", (mark, background) => {
+    expect(contrast(theme[mark]!, theme[background]!)).toBeGreaterThanOrEqual(3);
   });
 
   it("keeps the class colours visible on the surface", () => {
@@ -73,6 +85,24 @@ describe.each([
     for (let slot = 1; slot <= 6; slot += 1) {
       expect(contrast(theme[`--series-${slot}`]!, theme["--surface"]!)).toBeGreaterThanOrEqual(floor);
     }
+  });
+});
+
+describe("a link on a tinted banner", () => {
+  /** `share` of `colour` mixed into `base`, near enough to what the banners' color-mix gives (which mixes in OKLab). */
+  const mix = (colour: string, base: string, share: number) =>
+    `#${[16, 8, 0]
+      .map((shift) => {
+        const of = (hex: string) => (Number.parseInt(hex.slice(1), 16) >> shift) & 255;
+        return Math.round(of(colour) * share + of(base) * (1 - share)).toString(16).padStart(2, "0");
+      })
+      .join("")}`;
+
+  it.each([
+    ["light", light],
+    ["dark", dark],
+  ] as const)("keeps 4.5:1 on the %s warning tint", (_name, theme) => {
+    expect(contrast(theme["--accent-text"]!, mix(light["--warning"]!, theme["--surface"]!, 0.16))).toBeGreaterThanOrEqual(4.5);
   });
 });
 

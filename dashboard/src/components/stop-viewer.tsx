@@ -36,7 +36,8 @@ export function StopViewer({
 }: {
   row: StopOut;
   sign: string;
-  zone: string;
+  /** The camera's time zone; null until it is known. */
+  zone: string | null;
   units: SpeedUnits;
   busy: boolean;
   newer: StopOut | null;
@@ -48,10 +49,10 @@ export function StopViewer({
   const what = passText(row, sign, zone);
   return (
     <Dialog title={`${classSingular(row.label ?? "")} at ${sign}`} icon={<ClassIcon name={row.label ?? ""} className="size-5" />} onClose={onClose}>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           <time className="tabular-nums text-ink-2" dateTime={new Date(row.t).toISOString()}>
-            {fullTimeText(row.t, zone)}
+            {zone === null ? "–" : fullTimeText(row.t, zone)}
           </time>
           <StatusBadge level={OUTCOME_LEVEL[row.outcome]}>{OUTCOME_LABEL[row.outcome]}</StatusBadge>
           <span className="text-ink-3">{numbersText(row, units, true)}</span>
@@ -84,11 +85,12 @@ export function StopViewer({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <ReviewButtons review={row.review} busy={busy} what={what} onReview={onReview} />
           <div className="flex items-center gap-2" role="group" aria-label="Other passes in the list">
-            <Button size="sm" variant="ghost" disabled={newer === null} onClick={() => newer && onShow(newer)}>
+            {/* At an end of the list `aria-disabled`, not `disabled`: the keyboard is on the button that brought the visitor here. */}
+            <Button size="sm" variant="ghost" aria-disabled={newer === null} onClick={() => newer && onShow(newer)}>
               <ChevronLeft className="size-4" aria-hidden="true" />
               Newer
             </Button>
-            <Button size="sm" variant="ghost" disabled={older === null} onClick={() => older && onShow(older)}>
+            <Button size="sm" variant="ghost" aria-disabled={older === null} onClick={() => older && onShow(older)}>
               Older
               <ChevronRight className="size-4" aria-hidden="true" />
             </Button>

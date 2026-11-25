@@ -22,7 +22,8 @@ export function CheckChip({
     <label
       className={cn(
         "relative inline-flex h-8 cursor-pointer select-none items-center gap-1.5 rounded-lg border pl-2 pr-3 text-sm font-medium transition-colors pointer-coarse:h-10 has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-accent",
-        checked ? "border-accent bg-accent-wash text-ink" : "border-edge bg-surface text-ink-2 hover:bg-sunken hover:text-ink",
+        // Muted words (a count beside the name) are a step darker on the wash, where the usual grey is under 4.5:1.
+        checked ? "border-accent bg-accent-wash text-ink [&_.text-ink-3]:text-ink-2" : "border-edge bg-surface text-ink-2 hover:bg-sunken hover:text-ink",
         className,
       )}
     >

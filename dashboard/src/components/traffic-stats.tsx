@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ClassSplit } from "@/components/class-split";
 import { StackedChartCard } from "@/components/stacked-chart";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
@@ -16,6 +17,7 @@ export function TrafficStatsSection({ stats, busy }: { stats: TrafficStats; busy
   const days = stats.by_day.length;
   const busiest = peak(stats.by_hour, (row) => row.total);
   const series = classSeries(stats.by_hour);
+  if (stats.total === 0) return <NothingCounted lines={stats.lines.length} busy={busy} />;
   return (
     <>
       <Counted stats={stats} busy={busy} />
@@ -56,6 +58,29 @@ export function TrafficStatsSection({ stats, busy }: { stats: TrafficStats; busy
   );
 }
 
+/** Nothing to count up or draw: one sentence, and not tiles of dashes over two blank charts. */
+function NothingCounted({ lines, busy }: { lines: number; busy: boolean }) {
+  return (
+    <Card aria-busy={busy} data-testid="data-traffic-none">
+      <CardBody>
+        <p className={cn("max-w-2xl py-2 text-sm text-ink-2 transition-opacity", busy && "opacity-60")}>
+          {lines > 0 ? (
+            "No vehicle has crossed a counting line in this time."
+          ) : (
+            <>
+              No counting line is set up yet.{" "}
+              <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+                Add one on the Setup page
+              </Link>{" "}
+              to see how many vehicles pass, when, and which kinds.
+            </>
+          )}
+        </p>
+      </CardBody>
+    </Card>
+  );
+}
+
 function Counted({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
   const busiestHour = peak(stats.by_hour, (row) => row.total);
   const days = stats.by_day.length;
@@ -70,8 +95,9 @@ function Counted({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
           <CardSubtitle>Vehicles that crossed a counting line.</CardSubtitle>
         </div>
       </CardHeader>
-      <CardBody className={cn("grid gap-5 transition-opacity", busy && "opacity-60")}>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <CardBody className={cn("grid grid-cols-1 gap-5 transition-opacity", busy && "opacity-60")}>
+        {/* Two to a row, then all in one: a last tile that would be alone is given the whole row. */}
+        <dl className={cn("grid grid-cols-2 gap-3 [&>:last-child:nth-child(odd)]:col-span-2 lg:[&>:last-child:nth-child(odd)]:col-span-1", busiestDay ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
           <StatTile size="tile" label="Vehicles counted" value={<span data-testid="data-traffic-total">{formatCount(stats.total)}</span>} />
           <StatTile
             size="tile"
@@ -91,7 +117,7 @@ function Counted({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
         </dl>
 
         {/* The kinds and the lines side by side, each as wide as it needs: names and numbers a thousand pixels apart cannot be read across. */}
-        <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-10 gap-y-6 lg:grid-cols-2">
           <ClassSplit counts={stats.by_class} label="Counted by kind of vehicle" />
           {stats.lines.length > 0 && (
             <div className="overflow-x-auto">
@@ -142,7 +168,7 @@ function Weekdays({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
       <CardHeader>
         <div>
           <CardTitle as="h3">Counted by day of the week</CardTitle>
-          {busiest && <p className="mt-0.5 text-sm text-ink-2">Busiest: {weekdayName(busiest.item.weekday)}, with {plural(busiest.value, "vehicle")}</p>}
+          {busiest && <CardSubtitle>Busiest: {weekdayName(busiest.item.weekday)}, with {plural(busiest.value, "vehicle")}</CardSubtitle>}
         </div>
       </CardHeader>
       <CardBody className={cn("transition-opacity", busy && "opacity-60")}>
@@ -151,7 +177,7 @@ function Weekdays({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
             <li key={row.weekday} className="grid grid-cols-[6.5rem_1fr_4.5rem] items-center gap-3 text-sm">
               <span className="truncate text-ink-2">{weekdayName(row.weekday)}</span>
               <span className="flex h-4 items-center">
-                <span className="h-2.5 rounded-r-[4px] bg-accent" style={{ width: `${row.total === 0 ? 0 : Math.max(2, (row.total / largest) * 100)}%` }} aria-hidden="true" />
+                <span data-mark className="h-2.5 rounded-r-[4px] bg-accent" style={{ width: `${row.total === 0 ? 0 : Math.max(2, (row.total / largest) * 100)}%` }} aria-hidden="true" />
               </span>
               <span className="text-right font-medium tabular-nums text-ink">{formatCount(row.total)}</span>
             </li>
