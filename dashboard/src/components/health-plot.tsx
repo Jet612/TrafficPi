@@ -6,6 +6,7 @@ import { describeThrottle } from "@/lib/severity";
 
 const TICK = { fill: "var(--ink-2)", fontSize: 12 } as const;
 
+/** One line of a chart: which figure it draws, what it is called and how it looks. */
 export interface TrendLine {
   key: "temp" | "fps" | "fpsMin";
   label: string;

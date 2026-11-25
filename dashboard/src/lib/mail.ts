@@ -91,6 +91,7 @@ export interface ScheduleProblems {
   linkUrl: string | null;
 }
 
+/** What is wrong with what is typed into the daily email's form, field by field. */
 export function scheduleProblems(draft: ScheduleDraft): ScheduleProblems {
   const address = draft.senderAddress.trim();
   const name = draft.senderName.trim();

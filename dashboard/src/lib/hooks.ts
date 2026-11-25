@@ -98,6 +98,7 @@ export function useLoadOnce<T>(fetcher: (signal: AbortSignal) => Promise<T>, onL
   return { failed, retry };
 }
 
+/** What `useServerState` gives: the newest state, how fresh it is, and the ways to change it. */
 export interface ServerState<T> {
   /** The newest state: a poll's answer, or what an action of this page answered if that is newer. */
   data: T | null;

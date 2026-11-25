@@ -61,6 +61,7 @@ const resumedListeners = new Set<() => void>();
 /** Whether the session is over and nobody has signed in again yet. Nothing is polled meanwhile. */
 export const sessionEnded = (): boolean => ended;
 
+/** The server has said that the session is over: nothing is polled until somebody signs in again. */
 export function markSessionEnded(): void {
   ended = true;
 }

@@ -41,8 +41,8 @@ export const DEFAULT_WIDTH_M = 7;
 export const DEFAULT_LENGTH_M = 30;
 
 /**
- * Two corners closer than this (a fraction of the picture's width) are a slip of the mouse. The
- * server's limit is 25 pixels of a picture 1280 pixels wide, and 16:9 pictures (the camera's) are
+ * Two corners closer than this (pixels of a picture 1280 wide) are a slip of the mouse. It is the
+ * server's limit too, and 16:9 pictures (the camera's) are
  * the only ones it knows about.
  */
 export const MIN_SIDE_PX = 25;

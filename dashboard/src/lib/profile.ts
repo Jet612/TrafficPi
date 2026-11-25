@@ -56,7 +56,7 @@ export const STOPPABLE_CLASSES: readonly string[] = ["car", "truck", "bus", "mot
 export const STOP_DEFAULTS = { hold_s: 1.0, still_radius: 0.08, roll_speed: 0.7, min_observed_s: 0.8 } as const;
 /** The numbers of a stop sign that can be set. */
 export type StopNumber = keyof typeof STOP_DEFAULTS;
-/** The range the server takes for each number (what the form allows), and what each is called. */
+/** The range the form allows for each number, and what each is called. (The server takes any size and speed above zero.) */
 export const STOP_NUMBERS: Record<StopNumber, { min: number; max: number; label: string }> = {
   hold_s: { min: 0.2, max: 10, label: "how long it must stand still" },
   still_radius: { min: 0.01, max: 0.5, label: "how little it may move meanwhile" },

@@ -121,6 +121,7 @@ export interface HoursProblems {
   ranges: (string | null)[];
 }
 
+/** What is wrong with what is typed into the stop-sign hours' form, field by field. */
 export function hoursProblems(draft: StopHoursDraft): HoursProblems {
   const latText = draft.latitude.trim();
   const lonText = draft.longitude.trim();

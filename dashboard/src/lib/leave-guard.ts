@@ -6,11 +6,13 @@
 
 const GUARD = "trafficpiGuard";
 
+/** Whether a history entry's state is that of a guard. */
 export const isGuard = (state: unknown): boolean => typeof state === "object" && state !== null && (state as Record<string, unknown>)[GUARD] === true;
 
 /** The state of a guard entry over the entry that has `state` (the router's own fields stay in it). */
 export const guardState = (state: unknown): Record<string, unknown> => ({ ...(typeof state === "object" ? state : null), [GUARD]: true });
 
+/** A move of the browser to another history entry, as far as the rules need to know it. */
 export interface Pop {
   /** The entry that was left was a guard. */
   fromGuard: boolean;

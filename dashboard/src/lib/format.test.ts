@@ -138,6 +138,8 @@ describe("formatting", () => {
 
   it("formats memory and relative times", () => {
     expect(formatMegabytes(460.4)).toBe("460 MB");
+    expect(formatMegabytes(999.4)).toBe("999 MB");
+    expect(formatMegabytes(1000)).toBe("1.0 GB"); // a thousand, as the server and the disk count
     expect(formatMegabytes(1536)).toBe("1.5 GB");
     expect(formatAgo(1000, 1500)).toBe("just now");
     expect(formatAgo(0, 42_000)).toBe("42 s ago");
