@@ -47,7 +47,7 @@ from trafficpi.vision.recorder import DetectionLogWriter
 from trafficpi.vision.replay import replay_log
 from trafficpi.vision.server import LOOPBACK_NAMES, ServerThread
 from trafficpi.vision.server import create_app as create_server_app
-from trafficpi.vision.service import ServiceConfig, VisionService
+from trafficpi.vision.service import LOOP_BUSY_TIMEOUT_MS, ServiceConfig, VisionService
 from trafficpi.vision.shutdown import StopRequest
 from trafficpi.vision.sources import (
     CameraSettings,
@@ -513,7 +513,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     if (args.replay or args.demo) and args.data_dir is None:
         # Replayed or made-up traffic must not mix with the real counts.
         data_dir = data_dir / ("demo" if args.demo else "replay")
-    store = open_store(data_dir)
+    store = open_store(data_dir, busy_timeout_ms=LOOP_BUSY_TIMEOUT_MS)
     config = ServiceConfig(clean_up_on_thread=True)  # the camera loop never waits for a deletion
     snapshot = None  # the live view serves its latest frame unless the camera can do better
     if args.demo:

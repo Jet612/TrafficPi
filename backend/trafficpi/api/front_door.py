@@ -126,7 +126,7 @@ class HostGuard:
         if name is not None and is_own_name(name, self.allowed):
             return True
         peer = scope["client"][0] if scope.get("client") else ""
-        from_proxy = is_loopback(peer) or peer in self.trusted_proxies
+        from_proxy = is_loopback(peer) or peer.removeprefix("::ffff:") in self.trusted_proxies
         return from_proxy and any(name in headers for name in PROXY_HEADERS)
 
 
@@ -184,8 +184,10 @@ class PatientProtocol(H11Protocol):
 
     def on_response_complete(self) -> None:
         """An answer has been sent: nothing is waited for until the next request begins."""
-        super().on_response_complete()
         self._waiting_since = None  # the next request has not begun: uvicorn's idle timeout
+        super().on_response_complete()
+        if self.conn.their_state is h11.SEND_BODY:  # it has: it came along with the last one
+            self._waiting_since = self.loop.time()
 
     def connection_lost(self, exc: Exception | None) -> None:
         """The connection is gone, and the clock with it."""

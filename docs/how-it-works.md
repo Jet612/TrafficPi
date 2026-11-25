@@ -206,7 +206,7 @@ This is the heart: `VisionService._loop` in `vision/service.py`. Every frame goe
 Three promises shape this code:
 
 - **It must keep up.** The camera gives a frame every 33 milliseconds. Finding the objects takes about 27 of them, nearly all spent waiting for the chip. So nothing slow may happen in the loop. Writing clips, checking for drift, deleting old files and talking to browsers each have a thread of their own. Even judging a stop was rewritten because it once took a whole second after a two-minute wait.
-- **It must survive.** Nearly every step is wrapped so that a failure is logged and the loop goes on. A database that does not answer, a settings value that makes no sense, a disk that is full: none of them stops the counting.
+- **It must survive.** Nearly every step is wrapped so that a failure is logged and the loop goes on. A database that is locked, a settings value that makes no sense, a disk that is full: none of them stops the counting. (A write on the loop waits at most a quarter of a second for another program's, and is then kept for later.)
 - **It must be honest about time.** If a frame is missed, the next one simply carries a later timestamp, and the maths uses that. Nothing assumes "a thirtieth of a second has passed".
 
 If the camera fails (`source.read()` raises, or nothing comes for five seconds), the loop reports it, closes the camera, waits five seconds and opens it again. Closing has a time limit of its own, ten seconds, because the camera library has been seen to hang there for ever.
@@ -444,7 +444,7 @@ A little web server on another thread (`vision/server.py`) reads from it:
 | `WS /live` | the state, ten times a second, over a WebSocket |
 | `POST /reload` | "read the profile and the settings again" |
 
-It listens on `127.0.0.1`, which only programs on the Pi can reach, and refuses what a web page in a browser could ask (`NoWebPages`). A frame is compressed once however many people watch (`PreviewEncoder`).
+It listens on `127.0.0.1`, which only programs on the Pi can reach, and refuses what a web page in a browser on the Pi could read: anything with an `Origin`, or for another name (`NoWebPages`). A page could still *show* the picture, as an image it cannot read. A frame is compressed once however many people watch (`PreviewEncoder`).
 
 ## 18. The helpers: drift, health, cleaning up, the watchdog
 
@@ -482,7 +482,7 @@ It is one SQLite file, `trafficpi.db`. The tables (`db/models.py`):
 
 - Each call is one short transaction.
 - Questions that return tens of thousands of rows ask for plain columns and put them into tuples, because building an object for each is several times slower.
-- The order asked for is the order an index is already in. Where SQLite would otherwise sort everything to find the newest fifty, the query says not to (`_not_by_index`).
+- The order asked for is the order an index is already in: by time, and then by id (`_newest_first`, `events_after`). Asked for in any other order, SQLite sorts every event there has ever been to find the newest ten.
 
 ## 20. The profile and the settings
 
@@ -499,7 +499,7 @@ It is one SQLite file, `trafficpi.db`. The tables (`db/models.py`):
 5. The vision service sets a flag. Before its next frame the loop sees the flag, reads the profile and applies it.
 6. If the profile is the one it already has (you only changed a setting), the rules are left alone, so that they do not forget the cars in view.
 
-No restart, and no frame lost. If a stored profile turns out to be unusable, the one already running stays and the live page says why.
+No restart. When the road has been measured anew, how far the new map can be believed takes over a second to work out; a thread does that first, and the loop finds it ready. If a stored profile turns out to be unusable, the one already running stays and the live page says why.
 
 **Settings** (`trails_enabled`, `units`, `evidence_max_mb`, ...) are rows in `settings`. They are read leniently: a value that makes no sense is ignored and the default is used. The settings page saves all of them in one transaction.
 
@@ -513,7 +513,7 @@ No restart, and no frame lost. If a stored profile turns out to be unusable, the
 2. **The size check** (`api/limits.py`). More than 16 KB (1 MB for a profile)? Refused with 413, *before* it is read into memory.
 3. **The origin check** (`protect` in `app.py`). A request that changes something and says it comes from another website is refused with 403.
 4. **The route.** FastAPI finds the function for the address and checks the parameters. A number that is too large or a date that is no date gives a 422 with one readable sentence.
-5. **The login check** (`require_user`). Every route but four has a parameter `user: User`, which means "only with a valid session". Without one: 401.
+5. **The login check** (`require_user`). Every route but four asks for it, with a parameter `user: User` or for a whole group at once, and answers 401 without a valid session. The live socket checks for itself.
 6. **The work**, usually a question to `Store`. Functions written with plain `def` run on a worker thread. Those written with `async def` run on the *event loop*, which serves everybody, so anything in them that could wait (the database, the disk) is handed to a worker with `run_in_threadpool`.
 7. **The headers.** Every answer gets the security headers: which scripts may run, no framing by other sites, no guessing of file types. The answers of the API are not kept by the browser, except the pictures and clips of passes, which never change once they are written.
 
@@ -545,7 +545,7 @@ There is no list of sessions on the server. The cookie itself is the session.
 |---|---|---|
 | `/api/stats/today`, `/api/stats/series` | `api/stats.py` | adds up `minute_counts` by hour, kind and line |
 | `/api/stats/stops`, `/traffic`, `/speeds` | `api/analytics.py` | the Data page: shares, busiest hours, percentiles, over *local* days |
-| `/api/export/*.csv` | `api/export.py` | every event as a spreadsheet, a page of 2,000 at a time, so that a year never has to fit in memory. A cell that a spreadsheet would take for a formula gets an apostrophe |
+| `/api/export/*.csv` | `api/export.py` | every event as a spreadsheet, however far back, a page of 2,000 at a time, so that it never has to fit in memory. (The sums of the Data page stop at a year.) A cell that a spreadsheet would take for a formula gets an apostrophe |
 | `/api/events` | `app.py` | the newest events |
 | `/api/stops...` | `app.py` | passes to review, saying "false alarm", and their pictures and clips |
 | `/api/trails...` | `api/trail_views.py` | a day by the hour, and the paths themselves (an even sample of at most 5,000, with the true total) |
@@ -594,7 +594,7 @@ Each **`tick`** does the same five things (`MailService._tick`):
 
 **`backup`** (`api/backup.py`) copies the database while it is in use. SQLite has a way to do that which gives one consistent moment. The copy, the session key, the mail key and the reference picture go into a `.tar.gz` that only you can read, first under a temporary name, so that a half-written one is never mistaken for a backup.
 
-**`restore`** refuses while any program has the database open. It checks every name in the archive before unpacking anything (no path may lead outside), opens the database to see that it is sound and of a version it knows, and only then moves the old files aside (it does not delete them) and the new ones in. If that fails halfway, it puts the old ones back.
+**`restore`** refuses while any program has the database open: it looks for open files, and for SQLite's locks, which show even when the program is sandboxed. It checks every name in the archive before unpacking anything (no path may lead outside), opens the database to see that it is sound and of a version it knows, and only then moves the old files aside (it does not delete them) and the new ones in. If that fails halfway, it puts the old ones back.
 
 ## 26. Every thread, and what it may touch
 
@@ -603,12 +603,13 @@ Each **`tick`** does the same five things (`MailService._tick`):
 | Thread | What it does | How it is kept apart from the loop |
 |---|---|---|
 | main | the camera loop | |
-| `vision-server` and its workers | the local web server | only reads `LiveState`, under its lock |
+| `vision-server` and its workers | the local web server; a reload is asked for here | reads `LiveState`, under its lock; sets a flag for the loop; takes stills from the camera |
 | `evidence` | takes frames in | a queue of at most 30 frames |
 | `evidence-writer` | pictures and clips | a queue of jobs; a lock for the results |
 | `drift` | has the camera moved? | one frame at a time, handed over under a lock |
 | `clean-up` | deletes what is old; only while it is needed | its own database connection |
-| `watchdog-heartbeat` | tells systemd we live | reads one number |
+| `watchdog-heartbeat` | tells systemd we live | reads one number, and `LiveState` for the status line |
+| `calibration` | works out a new road map; only while it is needed | the loop picks the answer up when it reloads |
 | `camera-stop` | stops the camera, with a time limit; only while it is needed | |
 | `end-streams` | ends the viewers' streams when a stop is asked for | |
 | native threads | the camera's and the chip's own libraries | |
@@ -629,8 +630,8 @@ Each **`tick`** does the same five things (`MailService._tick`):
 | The camera hangs while being closed | gives up after 10 s and ends the program |
 | The loop hangs anywhere | the heartbeat stops, the log says where it is stuck, systemd restarts it after 60 s |
 | The whole Pi hangs | its hardware watchdog resets it |
-| The database is busy or away | events, trails and health wait in bounded queues and are tried again every 5 s |
-| One event cannot be stored at all | it is given up after five tries, with an error; `/health` counts it in `events_lost` |
+| The database is busy or away | a write gives up after a quarter of a second; events, trails, health and the names of evidence wait in bounded queues and are tried again every 5 s |
+| One event cannot be stored at all | it is given up after five tries, with an error; `/health` counts it in `events_lost`, and so are events that no longer fit in the queue |
 | A profile cannot be used | the one in use stays, and the live page says why |
 | A setting makes no sense | the default is used |
 | The disk is nearly full | no evidence is written and the oldest is deleted, so that the database always has room |

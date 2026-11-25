@@ -5,6 +5,8 @@ import json
 import os
 import sqlite3
 import stat
+import subprocess
+import sys
 import tarfile
 import threading
 from datetime import UTC, datetime
@@ -585,3 +587,27 @@ def test_a_backup_is_private_from_its_first_byte(
     finally:
         os.umask(before)
     assert modes and set(modes) == {0o600}
+
+
+def test_a_process_that_hides_its_files_is_still_found_by_its_locks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The services run in a user namespace of their own (PrivateUsers): nobody else of the same
+    user may look at what they have open. A restore under them must still be refused."""
+    open_store(tmp_path).close()
+    script = (
+        "import sqlite3, time\n"
+        f"c = sqlite3.connect({str(tmp_path / 'trafficpi.db')!r})\n"
+        "c.execute('select count(*) from events').fetchone()\n"
+        "print('open', flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    process = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE, text=True)
+    try:
+        assert process.stdout is not None and process.stdout.readline() == "open\n"
+        monkeypatch.setattr(backup, "_has_open", lambda *_: False)  # what the sandbox does
+        assert [pid for pid, _ in REAL_HOLDERS_OF(tmp_path / "trafficpi.db")] == [process.pid]
+    finally:
+        process.kill()
+        process.wait()
+    assert REAL_HOLDERS_OF(tmp_path / "trafficpi.db") == []

@@ -1,3 +1,6 @@
+import random
+import time
+
 import numpy as np
 import pytest
 
@@ -214,3 +217,34 @@ def test_a_model_that_scores_low_starts_tracks_at_a_lower_score(
     model: str | None, start: float
 ) -> None:
     assert tracker_config_for(model).high_score == start
+
+
+def one_pair_at_a_time(detections: list[Detection], iou: float) -> list[Detection]:
+    kept: list[Detection] = []
+    for det in sorted(detections, key=lambda d: d.score, reverse=True):
+        box = (det.x0, det.y0, det.x1, det.y1)
+        if all(iou_matrix([box], [(k.x0, k.y0, k.x1, k.y1)])[0, 0] <= iou for k in kept):
+            kept.append(det)
+    return kept
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_duplicates_are_found_as_if_each_pair_had_been_compared(seed: int) -> None:
+    rng = random.Random(seed)
+    boxes = []
+    for _ in range(rng.randrange(0, 25)):
+        x, y, w = rng.uniform(0, 0.8), rng.uniform(0, 0.8), rng.uniform(0.02, 0.2)
+        for _ in range(rng.choice([1, 1, 2, 3])):  # the same vehicle seen two or three times
+            s = rng.uniform(-0.01, 0.01)
+            boxes.append(Detection(2, "car", rng.random(), x + s, y + s, x + s + w, y + s + w))
+    assert suppress_duplicates(boxes, 0.7) == one_pair_at_a_time(boxes, 0.7)
+
+
+def test_a_crowd_of_weak_boxes_costs_the_camera_loop_little() -> None:
+    rng = random.Random(3)
+    corners = [(rng.random() * 0.9, rng.random() * 0.9) for _ in range(40)]
+    boxes = [Detection(2, "car", rng.random(), x, y, x + 0.05, y + 0.05) for x, y in corners]
+    started = time.perf_counter()
+    for _ in range(10):
+        suppress_duplicates(boxes, 0.7)
+    assert time.perf_counter() - started < 0.25  # under a millisecond each; it was 24 ms for 30

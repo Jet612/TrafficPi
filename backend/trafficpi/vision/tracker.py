@@ -183,12 +183,16 @@ def iou_matrix(a: Sequence[Box], b: Sequence[Box]) -> np.ndarray:
 
 def suppress_duplicates(detections: Sequence[Detection], iou: float) -> list[Detection]:
     """Class-agnostic non-maximum suppression, so one vehicle seen as car *and* truck is one."""
-    kept: list[Detection] = []
-    for det in sorted(detections, key=lambda d: d.score, reverse=True):
-        box = (det.x0, det.y0, det.x1, det.y1)
-        if all(iou_matrix([box], [(k.x0, k.y0, k.x1, k.y1)])[0, 0] <= iou for k in kept):
-            kept.append(det)
-    return kept
+    ordered = sorted(detections, key=lambda d: d.score, reverse=True)
+    if len(ordered) < 2:
+        return ordered
+    boxes = [(d.x0, d.y0, d.x1, d.y1) for d in ordered]
+    overlap = iou_matrix(boxes, boxes).tolist()  # all at once: a matrix for each pair was 24 ms
+    kept: list[int] = []
+    for i, row in enumerate(overlap):
+        if all(row[k] <= iou for k in kept):
+            kept.append(i)
+    return [ordered[i] for i in kept]
 
 
 class _State(Enum):

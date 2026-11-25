@@ -737,3 +737,10 @@ def test_the_calibration_in_force_and_the_counts_left_out_are_passed_on() -> Non
 def test_speeds_are_rounded_to_a_tenth() -> None:
     stats = speeds([speed_row("2026-10-09 09:00", 27.349)])
     assert stats["figures"]["mean"] == 27.3
+
+
+def test_an_export_of_everything_goes_back_further_than_a_year() -> None:
+    now = at("2026-10-09 12:00", NY)
+    first = at("2023-01-01 12:00", NY)
+    assert period_for(now, NY, 0, first).days == MAX_DAYS  # the sums stop at a year
+    assert period_for(now, NY, 0, first, longest=None).first_day.isoformat() == "2023-01-01"

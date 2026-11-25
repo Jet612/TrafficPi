@@ -206,7 +206,8 @@ class PiCameraSource:
         """A full-size RGB image from the main stream, for snapshots."""
         import cv2
 
-        yuv = self._require_started().capture_array("main")  # planar YUV 4:2:0
+        # (planar YUV 4:2:0; a camera that has stalled must not keep the caller for ever)
+        yuv = self._require_started().capture_array("main", wait=READ_TIMEOUT_S)
         return cv2.cvtColor(yuv, cv2.COLOR_YUV2RGB_I420)
 
     def start_recording(self, path: Path, *, bitrate: int = 4_000_000) -> None:

@@ -59,6 +59,8 @@ STALE_PART_S = 600.0  # a half-written file this old is a leftover
 # How long closing waits for the clips that are still to be written: systemd gives the whole service
 # twenty seconds to stop.
 CLOSE_WITHIN_S = 10.0
+MAX_TO_WRITE = 20  # passes whose evidence waits for the writer; any more get none (some 80 MB)
+ENCODE_WITHIN_S = 60.0  # an ffmpeg that takes longer is stopped
 CLIP_NICENESS = "10"  # ffmpeg gives way to the camera loop, which has thirty frames a second to see
 
 # Frames in, a clip out: True if it was written. Replaceable, so that tests need no encoder.
@@ -293,8 +295,12 @@ class EvidenceRecorder:
                 continue
             frames = self._ring.window(job.at_ns - self._before_ns, job.at_ns + self._after_ns)
             with self._lock:
+                too_many = len(self._handed) >= MAX_TO_WRITE
                 self._handed.add(job.event_id)
-            if self._threaded:
+            if too_many:  # a card that has stopped answering: the frames must not fill the memory
+                log.error("evidence: too much waits to be written; none for event %d", job.event_id)
+                self._done(job, EvidenceFiles(job.event_id, None, None))
+            elif self._threaded:
                 self._ready.put((job, frames))
             else:
                 self._finish(job, frames)
@@ -314,6 +320,10 @@ class EvidenceRecorder:
             except Exception:  # a folder that cannot be made, a full disk: it is not tried again
                 log.exception("evidence: could not write the evidence of event %d", job.event_id)
                 files = EvidenceFiles(job.event_id, None, None)
+        self._done(job, files)
+
+    def _done(self, job: EvidenceJob, files: EvidenceFiles) -> None:
+        """Note what came of a job, for the loop to pick up (:meth:`poll`)."""
         with self._lock:
             if job in self._jobs:
                 self._jobs.remove(job)
@@ -474,6 +484,10 @@ def encode_clip(frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
     with tempfile.TemporaryFile() as errors:  # a file, not a pipe: nothing to fill up and block
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=errors)
         assert process.stdin is not None
+        # It may also stop reading (a card that does not answer): then the writing below would wait.
+        overdue = threading.Timer(ENCODE_WITHIN_S, lambda: process.kill())
+        overdue.daemon = True
+        overdue.start()
         try:
             process.stdin.write(np.ascontiguousarray(first).tobytes())
             for frame in iterator:
@@ -483,8 +497,9 @@ def encode_clip(frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
         finally:
             with contextlib.suppress(BrokenPipeError):
                 process.stdin.close()
+            overdue.cancel()
         try:
-            process.wait(timeout=60)
+            process.wait(timeout=ENCODE_WITHIN_S)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()

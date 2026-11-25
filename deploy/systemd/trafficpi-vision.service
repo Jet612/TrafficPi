@@ -27,7 +27,8 @@ ExecStart=@INSTALL_DIR@/backend/.venv/bin/trafficpi-vision run
 # (SIGTERM) ends in a second or two and is not restarted.
 Restart=always
 RestartSec=5
-TimeoutStopSec=20
+# The camera may take 10 s to stop and the clips in hand 10 to write (both give up then).
+TimeoutStopSec=40
 
 # The camera loop must not be starved when builds and test runs share the Pi: between control
 # groups what counts is the weight (the default is 100), not nice. This does not cool the board.

@@ -65,9 +65,17 @@ def local_midnight_ms(day: date, tz: ZoneInfo) -> int:
     return int(datetime.combine(day, time.min, tzinfo=tz).timestamp()) * 1000
 
 
-def period_for(now_ms: int, tz: ZoneInfo, days: int, first_event_ms: int | None) -> Period:
+def period_for(
+    now_ms: int,
+    tz: ZoneInfo,
+    days: int,
+    first_event_ms: int | None,
+    *,
+    longest: int | None = MAX_DAYS,
+) -> Period:
     """The ``days`` local days that end today. ``days=0`` means "all time": from the day of the
-    first event (``first_event_ms``; today alone if there is none) but at most ``MAX_DAYS`` back."""
+    first event (``first_event_ms``; today alone if there is none) but at most ``longest`` days back
+    (None: however many; an export is read a page at a time, and the sums are not)."""
     today = datetime.fromtimestamp(now_ms / 1000, tz).date()
     if days == 0:
         if first_event_ms is None:
@@ -77,7 +85,8 @@ def period_for(now_ms: int, tz: ZoneInfo, days: int, first_event_ms: int | None)
             count = max(1, (today - first).days + 1)
     else:
         count = days
-    count = min(count, MAX_DAYS)
+    if longest is not None:
+        count = min(count, longest)
     first_day = today - timedelta(days=count - 1)
     return Period(
         days=count,

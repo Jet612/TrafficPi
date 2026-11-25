@@ -189,6 +189,22 @@ def test_a_request_that_does_not_arrive_is_not_waited_for(port: int, start: byte
         assert 0.4 < time.monotonic() - began < 3.0
 
 
+@pytest.mark.parametrize(
+    "half",
+    [
+        b"GET / HTTP/1.1\r\nHost: x\r\n",
+        b"POST /echo HTTP/1.1\r\nHost: x\r\nContent-Length: 9\r\n\r\n{",
+    ],
+    ids=["half a header", "half a body"],
+)
+def test_half_a_request_behind_a_whole_one_is_not_waited_for_either(port: int, half: bytes) -> None:
+    with socket.create_connection(("127.0.0.1", port)) as c:
+        c.sendall(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n" + half)
+        began = time.monotonic()
+        assert b'{"here":true}' in everything(c, within_s=9.0)
+        assert time.monotonic() - began < 8.0  # uvicorn's own idle limit is 5 s
+
+
 def test_bytes_that_trickle_in_do_not_buy_more_time(port: int) -> None:
     with socket.create_connection(("127.0.0.1", port)) as c:
         began = time.monotonic()

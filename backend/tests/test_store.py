@@ -731,8 +731,17 @@ def plan_of(store: Store, call: Callable[[], object]) -> str:
 
 
 def test_the_newest_events_and_an_export_are_read_without_sorting_every_event(store: Store) -> None:
-    newest = plan_of(store, lambda: store.recent_events(limit=50))
-    assert "TEMP B-TREE" not in newest and "SCAN events" in newest
+    stop = StopEvent(0, 7, 2, "car", "elm", "rolling", hold_s=0.4, min_speed=0.31, observed_s=4.2)
+    seen = [store.record_count(count(), minute(0)), store.record_stop(stop, minute(1))]
+    for call in (
+        lambda: store.recent_events(limit=50),
+        lambda: store.recent_events(limit=10, type="count"),  # what the Live page asks
+        lambda: store.recent_events(limit=10, type="count", before_id=seen[0]),
+        lambda: store.stops_between(0, 10**14, limit=10),
+        lambda: store.stops_between(0, 10**14, limit=10, before_id=seen[1]),
+    ):
+        newest = plan_of(store, call)
+        assert "TEMP B-TREE" not in newest and "USING INDEX" in newest, newest
     export = plan_of(store, lambda: store.events_after("count", 0, 10**14, after=(5, 5), limit=50))
     assert "TEMP B-TREE" not in export and "ix_events_type_time" in export
 
@@ -759,3 +768,18 @@ def test_a_profile_made_from_an_older_version_is_not_saved_over_a_newer(store: S
             store.set_profile({"lines": [9]}, base_version=stale)
     assert store.get_profile() == ({"lines": [1]}, 2)
     assert store.set_profile({"lines": [3]}) == 3  # whoever does not say saves over it
+
+
+def test_the_newest_come_by_time_and_the_pages_meet(store: Store) -> None:
+    """One that waited for the database was stored late, with a higher id than what came after."""
+    for t in (10, 30, 20, 40, 30):
+        store.record_count(count(), minute(0) + t)
+    everything = [e.occurred_at - minute(0) for e in store.recent_events(limit=50)]
+    assert everything == [40, 30, 30, 20, 10]
+    for type in (None, "count"):
+        seen, before = [], None
+        while page := store.recent_events(limit=2, before_id=before, type=type):
+            seen += [e.occurred_at - minute(0) for e in page]
+            before = page[-1].id
+        assert seen == everything
+    assert store.recent_events(limit=5, before_id=10**9)[0].occurred_at == minute(0) + 40  # gone

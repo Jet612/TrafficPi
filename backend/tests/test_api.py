@@ -20,7 +20,7 @@ from websockets.sync.client import connect
 
 from tests.fakes import ScriptedDetector, ScriptedSource, car_crossing
 from trafficpi.api.app import create_app
-from trafficpi.api.auth import COOKIE_NAME, hash_password
+from trafficpi.api.auth import COOKIE_NAME, hash_password, password_stamp
 from trafficpi.api.settings import ApiSettings
 from trafficpi.api.vision_client import VisionClient
 from trafficpi.db import create_db_engine, upgrade_to_head
@@ -893,6 +893,41 @@ def test_a_viewer_too_many_is_turned_away_and_told_so(logged_in: TestClient) -> 
     ctx.previews = 0
     assert logged_in.get("/api/preview.mjpg").status_code == 200
     assert ctx.previews == 0  # counted while it lasted
+
+
+def test_a_crowd_of_viewers_that_come_together_does_not_slip_past_the_limit(
+    tmp_path: Path, store: Store
+) -> None:
+    """Each waits for the vision service before it is let in, and they are counted before that."""
+
+    async def crowd() -> list[int]:
+        waiting = asyncio.Event()
+
+        async def handler(request: httpx.Request) -> httpx.Response:
+            await waiting.wait()
+            stream = httpx.ByteStream(b"x")
+            return httpx.Response(200, headers={"content-type": "x/y"}, stream=stream)
+
+        config = ApiSettings(data_dir=tmp_path, dashboard_dir=None)
+        vision = VisionClient("http://v", transport=httpx.MockTransport(handler))
+        app = create_app(config, store=store, vision=vision)
+        user = store.get_user("admin")
+        assert user is not None
+        cookie = app.state.ctx.signer.issue("admin", password_stamp(user.password_hash))
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://testserver",
+            cookies={COOKIE_NAME: cookie},
+        ) as c:
+            asks = [asyncio.create_task(c.get("/api/preview.mjpg")) for _ in range(20)]
+            while sum(ask.done() for ask in asks) < 8:  # those that are turned away
+                await asyncio.sleep(0.01)
+            waiting.set()
+            answers = sorted([r.status_code for r in await asyncio.gather(*asks)])
+        assert app.state.ctx.previews == 0
+        return answers
+
+    assert asyncio.run(asyncio.wait_for(crowd(), 20)) == [200] * 12 + [503] * 8
 
 
 def test_the_settings_of_the_page_are_saved_all_together(

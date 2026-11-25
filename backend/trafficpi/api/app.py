@@ -9,7 +9,7 @@ import logging
 import shutil
 import threading
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import date, datetime
@@ -24,6 +24,7 @@ from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
+from starlette.types import Receive, Scope, Send
 
 from trafficpi.api import (
     analytics,
@@ -129,6 +130,7 @@ MAX_ID = 2**63 - 1
 # An open stream is asked this often whether its login still holds, so that setting a new password
 # ends what is being watched too, and not only the next request.
 SESSION_RECHECK_S = 15.0
+EVENTS_COUNTED_EVERY_S = 30.0
 MAX_SOCKETS = 32  # live sockets at once
 MAX_PREVIEWS = 12  # streams of the camera at once: each takes 2 Mbit/s, and a thread now and then
 EVIDENCE_CACHE = "private, max-age=86400"  # a picture or a clip is never changed once it is written
@@ -169,6 +171,19 @@ class ApiContext:
     # How many viewers the camera's stream and the live socket have now (touched on the loop only).
     previews: int = 0
     sockets: int = 0
+    counted: tuple[float, int] = (
+        float("-inf"),
+        0,
+    )  # when the events were last counted, and how many
+
+    def total_events(self) -> int:
+        """How many events there are, as of at most half a minute ago: counting them means looking
+        at each, and the System page asks every five seconds."""
+        at, total = self.counted
+        if time.monotonic() - at > EVENTS_COUNTED_EVERY_S:
+            total = self.store.event_count()
+            self.counted = (time.monotonic(), total)
+        return total
 
 
 def _ctx(request: Request) -> ApiContext:
@@ -368,6 +383,28 @@ def require_user(request: Request) -> str:
     if username is None:
         raise HTTPException(status_code=401, detail="not logged in")
     return username
+
+
+class _Viewing(StreamingResponse):
+    """A stream that is certain to be ended (``done``), also when the viewer leaves before it has
+    begun: a generator that was never started is never finished either."""
+
+    def __init__(
+        self,
+        content: AsyncIterator[bytes],
+        *,
+        media_type: str,
+        done: Callable[[], Awaitable[None]],
+    ) -> None:
+        super().__init__(content, media_type=media_type)
+        self._ended = done
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Send the stream, and end it whatever happens."""
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await self._ended()
 
 
 User = Annotated[str, Depends(require_user)]
@@ -647,7 +684,7 @@ def create_app(
                 ctx.sizes.usage(settings.data_dir),
                 machine.newest_backup(settings.data_dir),
                 machine.memtest_result(settings.data_dir),
-                ctx.store.event_count(),
+                ctx.total_events(),
                 str(_timezone(ctx.store)),
             )
         )
@@ -832,7 +869,11 @@ def create_app(
         tz = _timezone(ctx.store)
         first_s = ctx.store.first_count_s()
         period = analytics.period_for(
-            ctx.clock.now_ms(), tz, days, None if first_s is None else first_s * 1000
+            ctx.clock.now_ms(),
+            tz,
+            days,
+            None if first_s is None else first_s * 1000,
+            longest=None,
         )
         rows = export.count_rows(
             ctx.store,
@@ -853,7 +894,9 @@ def create_app(
         ``0`` is everything since the first pass), one row for each pass, as CSV. The passes called
         false alarms are in it, marked."""
         tz = _timezone(ctx.store)
-        period = analytics.period_for(ctx.clock.now_ms(), tz, days, ctx.store.first_stop_ms())
+        period = analytics.period_for(
+            ctx.clock.now_ms(), tz, days, ctx.store.first_stop_ms(), longest=None
+        )
         rows = export.pass_rows(
             ctx.store,
             period.start_ms,
@@ -1173,30 +1216,33 @@ def create_app(
                 status_code=503,
                 detail="too many viewers are watching the camera; close one and try again",
             )
+        ctx.previews += 1  # before anything is waited for, so that a crowd cannot slip in together
         try:
             content_type, chunks = await ctx.vision.open_preview()
-        except VisionUnavailable as exc:
-            raise HTTPException(status_code=503, detail="camera unavailable") from exc
+        except BaseException as exc:
+            ctx.previews -= 1
+            if isinstance(exc, VisionUnavailable):
+                raise HTTPException(status_code=503, detail="camera unavailable") from exc
+            raise
         cookie = request.cookies.get(COOKIE_NAME)
 
         async def while_allowed() -> AsyncIterator[bytes]:
             """The stream, until the service stops or the login it was opened with ends."""
-            ctx.previews += 1
             recheck_at = time.monotonic() + SESSION_RECHECK_S
-            try:
-                async for chunk in chunks:
-                    if ctx.stopping.is_set():
+            async for chunk in chunks:
+                if ctx.stopping.is_set():
+                    return
+                if time.monotonic() >= recheck_at:
+                    recheck_at = time.monotonic() + SESSION_RECHECK_S
+                    if await run_in_threadpool(_logged_in_user, ctx, cookie) is None:
                         return
-                    if time.monotonic() >= recheck_at:
-                        recheck_at = time.monotonic() + SESSION_RECHECK_S
-                        if await run_in_threadpool(_logged_in_user, ctx, cookie) is None:
-                            return
-                    yield chunk
-            finally:
-                ctx.previews -= 1
-                await chunks.aclose()  # type: ignore[attr-defined]
+                yield chunk
 
-        return StreamingResponse(while_allowed(), media_type=content_type)
+        async def done() -> None:
+            ctx.previews -= 1
+            await chunks.aclose()  # type: ignore[attr-defined]
+
+        return _Viewing(while_allowed(), media_type=content_type, done=done)
 
     @app.websocket("/api/live")
     async def live(websocket: WebSocket) -> None:

@@ -349,13 +349,13 @@ def test_frames_are_taken_in_while_a_clip_is_being_written(tmp_path: Path) -> No
 
     class SlowEncoder(FakeEncoder):
         def __call__(self, frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
-            time.sleep(0.4)
+            time.sleep(1.0)
             return super().__call__(frames, fps, path)
 
     encoder = SlowEncoder()
-    # room for a twentieth of a second of frames, and a clip takes eight times that to write
+    # room for half a second of frames, and a clip takes twice that to write
     recorder = EvidenceRecorder(
-        tmp_path, encoder=encoder, max_waiting=3, min_free_bytes=0, before_s=0.2, after_s=0.2
+        tmp_path, encoder=encoder, max_waiting=30, min_free_bytes=0, before_s=0.2, after_s=0.2
     )
     try:
         for n in (1, 2, 3):
@@ -370,6 +370,51 @@ def test_frames_are_taken_in_while_a_clip_is_being_written(tmp_path: Path) -> No
         recorder.close()
     assert recorder.waiting == 0 and encoder.calls == 3
     assert sorted(done.event_id for done in recorder.poll()) == [1, 2, 3]
+
+
+def test_a_card_that_does_not_answer_does_not_fill_the_memory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Each job that waits for the writer holds nine seconds of frames."""
+    monkeypatch.setattr("trafficpi.vision.evidence.MAX_TO_WRITE", 3)
+    monkeypatch.setattr("trafficpi.vision.evidence.CLOSE_WITHIN_S", 5.0)
+    release = threading.Event()
+
+    class StuckEncoder(FakeEncoder):
+        def __call__(self, frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
+            release.wait(10)
+            return super().__call__(frames, fps, path)
+
+    recorder = EvidenceRecorder(tmp_path, encoder=StuckEncoder(), min_free_bytes=0)
+    feed_seconds(recorder, 0, 1, fps=15)
+    for n in range(1, 8):
+        recorder.request(job(0.5, event_id=n, stem=f"2026-10-09/stop-{n}", deadline=0.0))
+    done: list[EvidenceFiles] = []
+    deadline = time.monotonic() + 5
+    while len(done) < 4 and time.monotonic() < deadline:
+        done += recorder.poll()
+        time.sleep(0.02)
+    assert sorted(d.event_id for d in done) == [4, 5, 6, 7]  # none of those will have any
+    assert all(d.snapshot is None and d.clip is None for d in done)
+    assert "too much waits" in caplog.text and recorder.waiting == 3
+    release.set()
+    recorder.close()
+    assert sorted(d.event_id for d in recorder.poll()) == [1, 2, 3]
+
+
+def test_an_encoder_that_stops_reading_is_stopped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Its pipe is full after a frame or two, and writing to it would wait for ever."""
+    script = tmp_path / "ffmpeg"
+    script.write_text("#!/bin/sh\nexec sleep 30\n")
+    script.chmod(0o755)
+    monkeypatch.setattr(shutil, "which", lambda name: str(script) if name == "ffmpeg" else None)
+    monkeypatch.setattr("trafficpi.vision.evidence.ENCODE_WITHIN_S", 0.5)
+    started = time.monotonic()
+    frames = [np.zeros((360, 640, 3), np.uint8)] * 20
+    assert encode_clip(frames, 15.0, tmp_path / "a.mp4") is False
+    assert time.monotonic() - started < 10
 
 
 def test_close_does_not_wait_for_ever_for_a_clip_that_is_stuck(

@@ -45,6 +45,7 @@ from trafficpi.vision.evidence import EvidenceFiles, EvidenceJob, EvidenceRecord
 from trafficpi.vision.health import HealthRecorder, HealthRow
 from trafficpi.vision.metrics import SystemSample, SystemSampler, decode_throttled
 from trafficpi.vision.profile import DEFAULT_ASPECT, compile_profile
+from trafficpi.vision.profile import calibration as compiled_calibration
 from trafficpi.vision.rules import CountEvent, CountingRule, Rule, StopEvent, StopSign, StopSignRule
 from trafficpi.vision.shutdown import StopRequest
 from trafficpi.vision.sources import EndOfStream, Frame, FrameSource
@@ -59,6 +60,10 @@ EVENT_RETRY_S = 5.0  # after a failed write of an event, wait this long before t
 # An event that the database refuses this often, for a reason that is not the database being busy or
 # away, is not one it will ever take: it is given up, so that those after it are not held up too.
 MAX_EVENT_TRIES = 5
+# How long a write on the camera loop waits for another program's: what is refused is kept and tried
+# again, and five seconds of waiting are a hundred and fifty frames.
+LOOP_BUSY_TIMEOUT_MS = 250
+RELOAD_RETRY_S = 5.0  # after the settings or the profile could not be read
 MAX_PENDING_TRAILS = 2000
 TRAIL_RETRY_S = 5.0  # after a failed write, wait this long before trying again
 MAX_PENDING_HEALTH = 2_000  # minutes of health kept in memory while the database is away
@@ -366,6 +371,7 @@ class VisionService:
         self._engine = TrafficEngine(ByteTracker(tracker_config))
         self._tracker_config = tracker_config
         self._reload = threading.Event()
+        self._reload_not_before = 0.0  # time.monotonic(): after a reload that failed
         self._detect_people = True  # read from the settings at start and on every reload
         # When stop signs are judged: read at start and on every reload. A pass
         # outside the hours is not judged at all, so nothing about it is stored or kept.
@@ -397,7 +403,9 @@ class VisionService:
         self._evidence: EvidenceRecorder | None = None  # None while evidence is switched off
         self._given_evidence = evidence  # used whenever evidence is on, instead of making one
         self._evidence_settings = EvidenceSettings()
-        self._evidence_waiting: list[EvidenceFiles] = []  # written, not yet noted in the database
+        self._evidence_waiting: deque[EvidenceFiles] = deque(maxlen=MAX_PENDING_WRITES)
+        self._note_retry_at = 0.0  # time.monotonic(): do not note evidence before this
+        self._note_tries = 0  # how often the oldest of it has been refused
         self.evidence_written = 0  # events whose picture or clip was written and noted since start
         self._dropped_by_finished = 0  # frames that finished recorders had no room for
         self._skipped_by_finished = (
@@ -513,8 +521,29 @@ class VisionService:
         )
 
     def request_reload(self) -> None:
-        """Ask the loop to reload the profile before its next frame (safe from any thread)."""
-        self._reload.set()
+        """Ask the loop to reload the profile before its next frame (safe from any thread).
+
+        When the road has been measured anew, how far the new map can be believed is worked out
+        first, on a thread of its own: it takes over a second, and the loop then finds it ready
+        (``calibration_for`` keeps it).
+        """
+        active = self._active_profile.calibration if self._active_profile is not None else None
+        try:
+            stored = self.store.get_profile()
+            saved = parse_profile(stored[0]).calibration if stored is not None else None
+        except Exception:  # the loop says what is wrong with it
+            saved = active
+        if saved is None or saved == active:
+            self._reload.set()
+            return
+
+        def prepare() -> None:
+            try:
+                compiled_calibration(saved)
+            finally:
+                self._reload.set()
+
+        threading.Thread(target=prepare, name="calibration", daemon=True).start()
 
     # --- the loop ---------------------------------------------------------------------------
 
@@ -596,9 +625,14 @@ class VisionService:
         while not stop.requested and (max_frames is None or self.frames < max_frames):
             self.beat()
             self._tick()
-            if self._reload.is_set():
+            if self._reload.is_set() and time.monotonic() >= self._reload_not_before:
                 self._reload.clear()
-                self.load_profile()
+                try:
+                    self.load_profile()
+                except Exception:  # what is in use stays; a busy database is no reason to stop
+                    log.exception("could not read the profile; will try again")
+                    self._reload_not_before = time.monotonic() + RELOAD_RETRY_S
+                    self._reload.set()
                 self._load_trail_settings()
                 self._load_evidence_settings()
                 self._load_detection_settings()
@@ -731,6 +765,10 @@ class VisionService:
 
     def _record(self, event: CountEvent | StopEvent, occurred_at_ms: int) -> None:
         """Store a count or a stop; if the database is unavailable, keep it for the next attempt."""
+        if len(self._pending) == MAX_PENDING_WRITES:  # the oldest makes room
+            self.events_lost += 1
+            self._event_tries = 0
+            log.error("too many events wait for the database; the oldest is given up")
         self._pending.append((event, occurred_at_ms))
         if isinstance(event, CountEvent):
             self.live.add_event(event, occurred_at_ms)
@@ -902,17 +940,28 @@ class VisionService:
             log.exception("could not ask for evidence of event %d", event_id)
 
     def _note_evidence(self) -> None:
-        """Note in the database where written evidence is (kept to retry if it is busy)."""
+        """Note in the database where written evidence is. What the database does not take is kept
+        and tried again as events are (``_write_events``): not at every frame, and not for ever."""
         if self._evidence is not None:
             self._evidence_waiting.extend(self._evidence.poll())
+        if time.monotonic() < self._note_retry_at:
+            return
         while self._evidence_waiting:
             done = self._evidence_waiting[0]
             try:
                 self.store.attach_evidence(done.event_id, done.snapshot, done.clip)
-            except Exception:
+            except Exception as exc:
+                self._note_tries += 0 if isinstance(exc, OperationalError | OSError) else 1
+                if self._note_tries >= MAX_EVENT_TRIES:
+                    log.exception("the evidence of event %d cannot be noted", done.event_id)
+                    self._evidence_waiting.popleft()
+                    self._note_tries = 0
+                    continue
+                self._note_retry_at = time.monotonic() + EVENT_RETRY_S
                 log.exception("could not note the evidence of event %d; will retry", done.event_id)
                 return
-            self._evidence_waiting.pop(0)
+            self._evidence_waiting.popleft()
+            self._note_tries = 0
             if done.snapshot or done.clip:
                 self.evidence_written += 1
 
@@ -922,6 +971,7 @@ class VisionService:
         if recorder is None:
             return
         recorder.close()
+        self._note_retry_at = 0.0  # once more, whatever happened a moment ago
         self._note_evidence()
         self._dropped_by_finished += recorder.frames_dropped
         self._skipped_by_finished += recorder.skipped_for_space

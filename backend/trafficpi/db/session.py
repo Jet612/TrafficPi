@@ -18,7 +18,12 @@ from sqlalchemy.pool import ConnectionPoolEntry, StaticPool
 MIGRATIONS = Path(__file__).parent / "migrations"
 
 
-def create_db_engine(path: Path | str, *, echo: bool = False) -> Engine:
+BUSY_TIMEOUT_MS = 5_000
+
+
+def create_db_engine(
+    path: Path | str, *, echo: bool = False, busy_timeout_ms: int = BUSY_TIMEOUT_MS
+) -> Engine:
     """An engine for the SQLite database at ``path`` (``":memory:"`` for tests).
 
     Two processes use the same file: the vision service writes and the API reads and writes
@@ -42,7 +47,7 @@ def create_db_engine(path: Path | str, *, echo: bool = False) -> Engine:
         if not in_memory:
             cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
-        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute(f"PRAGMA busy_timeout={int(busy_timeout_ms)}")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
 

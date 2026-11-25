@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import threading
 import time
 from collections import deque
@@ -12,7 +13,15 @@ from trafficpi.core.types import Detection
 from trafficpi.db import create_db_engine, upgrade_to_head
 from trafficpi.db.store import Store, open_store
 from trafficpi.vision import evidence as evidence_module
-from trafficpi.vision.service import CameraUnavailable, LiveState, ServiceConfig, VisionService
+from trafficpi.vision.evidence import EvidenceFiles
+from trafficpi.vision.rules import CountEvent
+from trafficpi.vision.service import (
+    LOOP_BUSY_TIMEOUT_MS,
+    CameraUnavailable,
+    LiveState,
+    ServiceConfig,
+    VisionService,
+)
 from trafficpi.vision.shutdown import StopRequest
 
 LINE_PROFILE = {"lines": [{"id": "main", "name": "Main", "a": [0.2, 0.5], "b": [0.8, 0.5]}]}
@@ -188,6 +197,99 @@ def test_deleting_what_is_old_does_not_hold_the_loop_up(
     service.run(StopRequest())
     assert deleting.is_set() and finished == [60]  # all the frames had been seen meanwhile
     store.close()
+
+
+def test_a_database_that_somebody_else_has_locked_does_not_stop_the_counting(
+    tmp_path: Path,
+) -> None:
+    """A real lock on a real file, as a database browser with an open change holds one."""
+    store = open_store(tmp_path, busy_timeout_ms=LOOP_BUSY_TIMEOUT_MS)
+    store.set_profile(LINE_PROFILE)
+    other = sqlite3.connect(tmp_path / "trafficpi.db", isolation_level=None)
+    gaps: list[float] = []
+    seen = [time.monotonic()]
+
+    def at_frame(i: int) -> None:
+        gaps.append(time.monotonic() - seen[0])
+        seen[0] = time.monotonic()
+        if i == 5:
+            other.execute("begin immediate")
+        if i == 99:
+            other.execute("rollback")
+        time.sleep(0.001)
+
+    source = ScriptedSource(car_crossing(), on_read=at_frame)
+    service = VisionService(source, ScriptedDetector(source), store)
+    service.run(StopRequest())
+    assert service.frames == 100 and max(gaps[1:]) < 1.5  # it was five seconds for each write
+    assert service.events_recorded == 1 and service.events_lost == 0  # stored once it could be
+    assert len(store.recent_events()) == 1
+    store.close()
+    other.close()
+
+
+def test_a_reload_that_cannot_read_the_profile_is_tried_again(
+    store: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setattr("trafficpi.vision.service.RELOAD_RETRY_S", 0.02)
+    store.set_profile(LINE_PROFILE)
+    real, failures = store.get_profile, [1, 2, 3]
+
+    def flaky():  # type: ignore[no-untyped-def]
+        if failures:
+            failures.pop()
+            raise OSError("database is locked")
+        return real()
+
+    holder: list[VisionService] = []
+
+    def at_frame(i: int) -> None:
+        time.sleep(0.001)
+        if i == 5:
+            store.set_profile({"lines": []})
+            monkeypatch.setattr(store, "get_profile", flaky)
+            holder[0]._reload.set()
+
+    source = ScriptedSource([[] for _ in range(200)], on_read=at_frame)
+    holder.append(service_for(None, store, source=source))
+    holder[0].run(StopRequest())
+    assert holder[0].frames == 200 and holder[0].profile_version == 2 and not failures
+    assert "could not read the profile" in caplog.text
+
+
+def test_events_that_no_longer_fit_are_counted_as_lost(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = service_for([], store)
+    monkeypatch.setattr("trafficpi.vision.service.MAX_PENDING_WRITES", 3)
+    service._pending = deque(maxlen=3)
+    service._event_retry_at = time.monotonic() + 100  # the database is away
+    for n in range(5):
+        service._record(CountEvent(0, n, 2, "car", "main", 1), n)
+    assert service.events_lost == 2
+    assert [e.track_id for e, _ in service._pending] == [2, 3, 4]
+
+
+def test_evidence_that_cannot_be_noted_is_not_tried_at_every_frame(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service = service_for([], store)
+    tries: list[int] = []
+
+    def refuse(event_id, *_args):  # type: ignore[no-untyped-def]
+        tries.append(event_id)
+        raise OSError("database is locked") if event_id == 1 else ValueError("never")
+
+    monkeypatch.setattr(store, "attach_evidence", refuse)
+    service._evidence_waiting.append(EvidenceFiles(1, "a.jpg", None))
+    for _ in range(90):  # three seconds of frames
+        service._note_evidence()
+    assert tries == [1]
+    service._evidence_waiting = deque([EvidenceFiles(2, "b.jpg", None)])
+    for _ in range(9):  # one that will never be taken is let go, and holds up no other
+        service._note_retry_at = 0.0
+        service._note_evidence()
+    assert tries == [1, 2, 2, 2, 2, 2] and not service._evidence_waiting
 
 
 def test_stop_requests_and_frame_limits_end_the_loop(store: Store) -> None:

@@ -14,7 +14,6 @@ from sqlalchemy import (
     CursorResult,
     Engine,
     Select,
-    UnaryExpression,
     case,
     delete,
     func,
@@ -24,8 +23,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
-from sqlalchemy.sql.operators import custom_op
+from sqlalchemy.orm import Session, sessionmaker
 
 from trafficpi.core import evidence_settings as ev
 from trafficpi.core import stop_hours as sh
@@ -53,7 +51,7 @@ from trafficpi.db.models import (
     Trail,
     User,
 )
-from trafficpi.db.session import create_db_engine, upgrade_to_head
+from trafficpi.db.session import BUSY_TIMEOUT_MS, create_db_engine, upgrade_to_head
 from trafficpi.vision.health import HealthRow
 from trafficpi.vision.rules import CountEvent, StopEvent
 from trafficpi.vision.trails import FinishedTrail
@@ -63,11 +61,6 @@ QUARTER_S = 900
 MAX_BOUND_VALUES = 10_000  # in one statement; SQLite's own limit is 32,766
 STOP_OUTCOMES = ("stopped", "rolling", "did_not_stop", "indeterminate")
 REVIEW_STATES = ("confirmed", "false_positive")  # and None: not looked at yet
-
-
-def _not_by_index(column: InstrumentedAttribute[str]) -> ColumnElement[str]:
-    """The column, in a form that SQLite will not look up in an index (a unary plus)."""
-    return UnaryExpression(column, operator=custom_op("+"), type_=column.type)
 
 
 def _event_row(r: Event) -> EventRow:
@@ -393,18 +386,33 @@ class Store:
         since_ms: int | None = None,
     ) -> list[EventRow]:
         """Newest first. Pass the last id seen as ``before_id`` to get the next page."""
-        # The plus sign keeps SQLite from using an index on the camera, which holds every row there
-        # is: it would then sort them all to find the newest few. The ids are in order as they are.
-        query = select(Event).where(_not_by_index(Event.camera_id) == self.camera_id)
-        if before_id is not None:
-            query = query.where(Event.id < before_id)
+        query = select(Event).where(Event.camera_id == self.camera_id)
         if type is not None:
             query = query.where(Event.type == type)
         if since_ms is not None:
             query = query.where(Event.occurred_at >= since_ms)
         with self._session() as s:
-            rows = s.execute(query.order_by(Event.id.desc()).limit(limit)).scalars()
-            return [_event_row(r) for r in rows]
+            query = self._newest_first(s, query, before_id, limit)
+            return [_event_row(r) for r in s.execute(query).scalars()]
+
+    def _newest_first(
+        self, s: Session, query: Select[Any], before_id: int | None, limit: int
+    ) -> Select[Any]:
+        """The newest of the events a query asks for, or those before the one with this id.
+
+        By time and then by id, which is the order of both indexes: SQLite reads the page and stops.
+        Ordered by the id alone it sorted every event of the type there has ever been, which took
+        half a second for the newest ten.
+        """
+        if before_id is not None:
+            at = s.execute(select(Event.occurred_at).where(Event.id == before_id)).scalar()
+            if at is None:  # it is gone: ids are given out in order, near enough
+                query = query.where(Event.id < before_id)
+            else:
+                query = query.where(
+                    Event.occurred_at <= at, or_(Event.occurred_at < at, Event.id < before_id)
+                )
+        return query.order_by(Event.occurred_at.desc(), Event.id.desc()).limit(limit)
 
     def events_after(
         self,
@@ -470,11 +478,9 @@ class Store:
             query = query.where(Event.review == review)
         if sign is not None:
             query = query.where(Event.line_id == sign)
-        if before_id is not None:
-            query = query.where(Event.id < before_id)
         with self._session() as s:
-            rows = s.execute(query.order_by(Event.id.desc()).limit(limit)).scalars()
-            return [_event_row(r) for r in rows]
+            query = self._newest_first(s, query, before_id, limit)
+            return [_event_row(r) for r in s.execute(query).scalars()]
 
     def stop_summary(self, start_ms: int, end_ms: int) -> dict[str, dict[str, int]]:
         """For each outcome, how many stop events in the range, and how many are confirmed, marked
@@ -1081,14 +1087,19 @@ class Store:
             return list(s.execute(select(User.username).order_by(User.username)).scalars())
 
 
-def open_store(data_dir: Path) -> Store:
+def open_store(data_dir: Path, *, busy_timeout_ms: int = BUSY_TIMEOUT_MS) -> Store:
     """The store for the database in ``data_dir``, created and migrated as needed.
 
     Both services call this at start-up; migrations take turns (see ``upgrade_to_head``).
+    ``busy_timeout_ms`` is how long a write waits for another that is going on, once the store is
+    open; the opening itself waits as long as ever.
     """
     ensure_private_dir(data_dir)
-    engine = create_db_engine(data_dir / "trafficpi.db")
+    path = data_dir / "trafficpi.db"
+    engine = create_db_engine(path)
     upgrade_to_head(engine)
-    store = Store(engine)
-    store.ensure_camera()
-    return store
+    Store(engine).ensure_camera()
+    if busy_timeout_ms != BUSY_TIMEOUT_MS:
+        engine.dispose()
+        engine = create_db_engine(path, busy_timeout_ms=busy_timeout_ms)
+    return Store(engine)

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sqlite3
 import tarfile
@@ -128,7 +129,8 @@ def create_backup(
                             path,
                             f"{EVIDENCE}/{path.relative_to(evidence_dir(data_dir)).as_posix()}",
                         )
-            partial.chmod(0o600)
+                file.flush()
+                os.fsync(file.fileno())  # on the disk before it has the name of a backup
             partial.replace(final)
     finally:
         partial.unlink(missing_ok=True)
@@ -245,7 +247,10 @@ def holders_of(database: Path) -> list[tuple[int, str]]:
 
     A restore must not run under a service that has the old database open: it would go on writing
     to files that are no longer the database. This asks the kernel rather than systemd, so it also
-    catches a demo run by hand, and ignores services that use another data directory.
+    catches a demo run by hand, and ignores services that use another data directory. It asks twice:
+    for open files, and for the locks that every SQLite connection keeps on a database in WAL mode.
+    A sandboxed service (``PrivateUsers``) does not let another process of its own user see its
+    files; its locks are there for all to see.
     """
     wanted = {
         str(path.resolve()) for path in (database, Path(f"{database}-wal"), Path(f"{database}-shm"))
@@ -255,8 +260,9 @@ def holders_of(database: Path) -> list[tuple[int, str]]:
         processes = [p for p in Path("/proc").iterdir() if p.name.isdigit()]
     except OSError:
         return found  # not Linux: nothing to ask
+    locking = _lock_holders(wanted) - {os.getpid()}
     for process in processes:
-        if not _has_open(process, wanted):
+        if int(process.name) not in locking and not _has_open(process, wanted):
             continue
         try:
             command = (
@@ -265,6 +271,31 @@ def holders_of(database: Path) -> list[tuple[int, str]]:
         except OSError:  # it ended in the meantime
             command = ""
         found.append((int(process.name), command.strip()[:100]))
+    return found
+
+
+def _lock_holders(wanted: set[str], locks: Path = Path("/proc/locks")) -> set[int]:
+    """The processes that hold a lock on one of the files. A line of the kernel's list reads
+    ``1: POSIX  ADVISORY  READ 1234 b3:02:5678 0 EOF``: the process, then the file's device (in hex)
+    and inode."""
+    files = set()
+    for name in wanted:
+        try:
+            stat = Path(name).stat()
+        except OSError:
+            continue
+        files.add((os.major(stat.st_dev), os.minor(stat.st_dev), stat.st_ino))
+    found: set[int] = set()
+    try:
+        lines = locks.read_text().splitlines()
+    except OSError:
+        return found
+    for line in lines:
+        match = re.search(r"\s(\d+) ([0-9a-f]+):([0-9a-f]+):(\d+) ", line)
+        if match is not None:
+            pid, major, minor, inode = match.groups()
+            if (int(major, 16), int(minor, 16), int(inode)) in files:
+                found.add(int(pid))
     return found
 
 
