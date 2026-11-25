@@ -16,6 +16,7 @@ interface Stats {
 
 const StatsContext = createContext<Stats | null>(null);
 
+/** Today's numbers. Throws where there is no `StatsProvider` above. */
 export function useStats(): Stats {
   const stats = useContext(StatsContext);
   if (!stats) throw new Error("useStats needs a StatsProvider above it");

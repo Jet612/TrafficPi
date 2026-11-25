@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 
+/** A card to link to: the id of its element, and the words of the link. */
 export interface PageSection {
   id: string;
   label: string;

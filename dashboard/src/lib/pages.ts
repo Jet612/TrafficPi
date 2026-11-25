@@ -5,6 +5,7 @@ export interface PageInfo {
   label: string;
 }
 
+/** The pages there are, and the order they are listed in. */
 export const PAGES: readonly PageInfo[] = [
   { href: "/", label: "Live" },
   { href: "/review/", label: "Review" },

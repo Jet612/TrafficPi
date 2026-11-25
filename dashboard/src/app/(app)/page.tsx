@@ -4,6 +4,7 @@ import { EventsCard } from "@/components/events-card";
 import { LiveView } from "@/components/live-view";
 import { TodayCard } from "@/components/today-card";
 
+/** The page's title. */
 export const metadata: Metadata = { title: "Live" };
 
 /**

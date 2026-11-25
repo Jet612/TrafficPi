@@ -8,6 +8,7 @@ import { CLASS_ORDER } from "./classes";
 import { MIN_ZONE_AREA, centreOf, distanceToPolygon, outlineProblem, pointInPolygon, polygonArea, sideOfLine, type Point } from "./geometry";
 import type { CalibrationConfig, CheckConfig, LineConfig, Profile, StopSignConfig, ZoneConfig } from "./types";
 
+/** The kinds of thing that can be drawn on the picture. */
 export type ElementKind = "line" | "detection" | "exclusion" | "stop" | "calibration" | "check";
 
 /**
@@ -16,11 +17,13 @@ export type ElementKind = "line" | "detection" | "exclusion" | "stop" | "calibra
  */
 export type CalibrationElement = CalibrationConfig & { id: string; name: string };
 
+/** Which element is meant. */
 export interface ElementRef {
   kind: ElementKind;
   id: string;
 }
 
+/** One element of a profile, with its kind. */
 export type Element =
   | { kind: "line"; value: LineConfig }
   | { kind: "detection" | "exclusion"; value: ZoneConfig }
@@ -28,10 +31,13 @@ export type Element =
   | { kind: "calibration"; value: CalibrationElement }
   | { kind: "check"; value: CheckConfig };
 
+/** The version of the profile's shape that this editor knows. */
 export const SCHEMA_VERSION = 3;
 /** The server accepts this many lines, and this many zones of each kind. */
 export const MAX_ELEMENTS = 32;
+/** The server takes this many corners in an outline. */
 export const MAX_POINTS = 32;
+/** The server takes names this long, in characters. */
 export const MAX_NAME_LENGTH = 80;
 /** A counting line shorter than this (a fraction of the picture) is a slip, not a line. */
 export const MIN_LINE_LENGTH = 0.01;
@@ -48,6 +54,7 @@ export const STOPPABLE_CLASSES: readonly string[] = ["car", "truck", "bus", "mot
 
 /** What counts as a stop to begin with: the server fills in the same when they are left out. */
 export const STOP_DEFAULTS = { hold_s: 1.0, still_radius: 0.08, roll_speed: 0.7, min_observed_s: 0.8 } as const;
+/** The numbers of a stop sign that can be set. */
 export type StopNumber = keyof typeof STOP_DEFAULTS;
 /** The range the server takes for each number (what the form allows), and what each is called. */
 export const STOP_NUMBERS: Record<StopNumber, { min: number; max: number; label: string }> = {
@@ -57,6 +64,7 @@ export const STOP_NUMBERS: Record<StopNumber, { min: number; max: number; label:
   min_observed_s: { min: 0.1, max: 10, label: "how long it must be watched" },
 };
 
+/** What each kind is called. */
 export const KIND_LABEL: Record<ElementKind, string> = {
   line: "Counting line",
   detection: "Detection zone",
@@ -66,10 +74,12 @@ export const KIND_LABEL: Record<ElementKind, string> = {
   check: "Known distance",
 };
 
+/** A profile with nothing drawn. */
 export function emptyProfile(): Profile {
   return { schema_version: SCHEMA_VERSION, lines: [], detection_zones: [], exclusion_zones: [], stop_signs: [], calibration: null };
 }
 
+/** Whether two refs mean the same element. */
 export const sameRef = (a: ElementRef | null | undefined, b: ElementRef | null | undefined): boolean =>
   a === b || (!!a && !!b && a.kind === b.kind && a.id === b.id);
 
@@ -89,10 +99,12 @@ export function elements(profile: Profile): Element[] {
   ];
 }
 
+/** The element that is meant, or undefined if the profile does not have it. */
 export function findElement(profile: Profile, ref: ElementRef): Element | undefined {
   return elements(profile).find((element) => sameRef({ kind: element.kind, id: element.value.id }, ref));
 }
 
+/** The ref that means this element. */
 export const refOf = (element: Element): ElementRef => ({ kind: element.kind, id: element.value.id });
 
 /** The name to show for an element: its own, or its kind and a number when it has none. */
@@ -139,6 +151,7 @@ export function newId(profile: Profile, kind: ElementKind, random: (length: numb
   }
 }
 
+/** How many elements of a kind the profile has. */
 export function countOf(profile: Profile, kind: ElementKind): number {
   return elements(profile).filter((element) => element.kind === kind).length;
 }
@@ -153,12 +166,15 @@ const LIMIT: Record<ElementKind, number> = {
   check: MAX_CHECKS,
 };
 
+/** How many elements of a kind a profile can have. */
 export const limitOf = (kind: ElementKind): number => LIMIT[kind];
 
+/** Whether no more elements of a kind can be added. */
 export const isFull = (profile: Profile, kind: ElementKind): boolean => countOf(profile, kind) >= LIMIT[kind];
 
 // --- problems ------------------------------------------------------------------------------------
 
+/** Something about an element that stops a save, or is worth a second look. */
 export interface Problem {
   /** "error" stops a save; "warning" is worth knowing but does not. */
   level: "error" | "warning";
@@ -268,6 +284,7 @@ function stopSignProblems(profile: Profile, sign: StopSignConfig, label: string)
 /** A stop line further than this from its approach zone (a fraction of the picture) is probably misplaced. */
 const FAR_FROM_THE_ZONE = 0.1;
 
+/** Whether anything in the list stops a save. */
 export const hasErrors = (list: readonly Problem[]): boolean => list.some((problem) => problem.level === "error");
 
 /** A zone's area as a share of the picture, in whole percent (never 0 for a zone that exists). */

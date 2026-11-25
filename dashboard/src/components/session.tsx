@@ -3,6 +3,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { ApiError, api, onUnauthorized } from "@/lib/api";
 
+/** Whether someone is logged in, as far as the server could be asked. */
 export type SessionStatus = "loading" | "anonymous" | "authenticated" | "unreachable";
 
 interface Session {
@@ -22,12 +23,14 @@ interface Session {
 
 const SessionContext = createContext<Session | null>(null);
 
+/** The session. Throws where there is no `SessionProvider` above. */
 export function useSession(): Session {
   const session = useContext(SessionContext);
   if (!session) throw new Error("useSession needs a SessionProvider above it");
   return session;
 }
 
+/** Asks the server once who is logged in, and notices when the session ends. */
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [state, setState] = useState<{
     status: SessionStatus;

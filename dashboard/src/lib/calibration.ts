@@ -19,18 +19,25 @@ import type {
 
 /** The calibration is one element of a profile; this is the id the editor selects it by. */
 export const CALIBRATION_ID = "calibration";
+/** And the name it is shown by, as it has none in the profile. */
 export const CALIBRATION_NAME = "Speed calibration";
 
 /** The server takes this many known distances, and these sizes (backend core/ground.py and core/profile.py). */
 export const MAX_CHECKS = 8;
+/** The least the rectangle may measure across the road, in metres. */
 export const MIN_WIDTH_M = 0.5;
+/** The most it may measure across the road, in metres. */
 export const MAX_WIDTH_M = 100;
+/** The least it may measure along the road, in metres. */
 export const MIN_LENGTH_M = 1;
+/** The most it may measure along the road, in metres, and the most a known distance may. */
 export const MAX_LENGTH_M = 500;
+/** The least a known distance may be, in metres. */
 export const MIN_CHECK_M = 0.5;
 
 /** A road of two lanes and a stretch to match, which the owner then makes right. */
 export const DEFAULT_WIDTH_M = 7;
+/** How far along the road a new rectangle reaches, in metres. */
 export const DEFAULT_LENGTH_M = 30;
 
 /**
@@ -129,13 +136,16 @@ export function checkProblems(check: CheckConfig): string[] {
 
 // --- lengths in metres or feet --------------------------------------------------------------------
 
+/** What lengths are typed and shown in. They are kept in metres. */
 export type LengthUnit = "m" | "ft";
 
+/** How many feet there are in a metre. */
 export const FEET_PER_METRE = 3.280839895;
 
 /** Multiply a length in metres by this to show it in the unit. */
 export const lengthScale = (unit: LengthUnit): number => (unit === "ft" ? FEET_PER_METRE : 1);
 
+/** The unit in words: "feet", "metres". */
 export const lengthUnitName = (unit: LengthUnit): string => (unit === "ft" ? "feet" : "metres");
 
 /** The unit a person measures a road in, going by the units they read speeds in. */
@@ -151,7 +161,9 @@ export function lengthText(metres: number, unit: LengthUnit): string {
 
 // --- where speeds are given (the server's report) -----------------------------------------------------
 
+/** What the place at a counting line is called in the report. */
 export const lineProbeId = (id: string): string => `line:${id}`;
+/** What the place at a stop line is called in the report. */
 export const stopProbeId = (id: string): string => `stop:${id}`;
 
 /** The places the report is asked about: the middle of each counting line and of each stop line. */
@@ -163,6 +175,7 @@ export function probesOf(profile: Profile): CalibrationProbe[] {
   ];
 }
 
+/** A cell of the report's grid, from 0 at the top left. */
 export interface Cell {
   column: number;
   row: number;

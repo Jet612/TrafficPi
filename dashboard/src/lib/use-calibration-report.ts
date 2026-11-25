@@ -23,6 +23,7 @@ export type ReportState =
   | { status: "problem"; problem: string }
   | { status: "failed"; report: CalibrationReport | null };
 
+/** The server's report for a profile that need not be saved, asked for again as it changes. */
 export function useCalibrationReport(profile: Profile): ReportState {
   const { calibration, lines, stop_signs: stopSigns } = profile;
   // Only the places the report is asked about, so that moving a zone asks nothing.

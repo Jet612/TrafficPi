@@ -11,6 +11,7 @@ import type { Profile } from "./types";
 /** How many steps can be undone. A step is a whole drag, so this is generous. */
 export const HISTORY_LIMIT = 100;
 
+/** The profile being edited, the steps before and after it, and what is selected. */
 export interface EditorState {
   past: Profile[];
   present: Profile;
@@ -20,6 +21,7 @@ export interface EditorState {
   selection: ElementRef | null;
 }
 
+/** What can be done to the state. */
 export type EditorAction =
   /** A fresh start (the profile was loaded or saved): nothing to undo. */
   | { type: "load"; profile: Profile }
@@ -33,11 +35,14 @@ export type EditorAction =
   | { type: "redo" }
   | { type: "select"; ref: ElementRef | null };
 
+/** The state of a profile just loaded: nothing to undo, nothing selected. */
 export function initialEditorState(profile: Profile): EditorState {
   return { past: [], present: profile, future: [], anchor: null, selection: null };
 }
 
+/** Whether there is a step to undo; a gesture that is not over counts as one. */
 export const canUndo = (state: EditorState): boolean => state.past.length > 0 || state.anchor !== null;
+/** Whether there is an undone step to do again. */
 export const canRedo = (state: EditorState): boolean => state.future.length > 0;
 
 const exists = (profile: Profile, ref: ElementRef | null): boolean => ref !== null && findElement(profile, ref) !== undefined;
@@ -59,6 +64,7 @@ function settled(state: EditorState): EditorState {
   return { ...state, past: push(state.past, anchor), future: [], anchor: null };
 }
 
+/** The state after an action. A change that leaves the profile as it was is no step to undo. */
 export function editorReducer(state: EditorState, action: EditorAction): EditorState {
   switch (action.type) {
     case "load":

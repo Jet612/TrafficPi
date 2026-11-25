@@ -32,6 +32,7 @@ export function Label({
   );
 }
 
+/** A box to type in, as wide as its place. */
 export function Input({ className, ...props }: React.ComponentProps<"input">) {
   return (
     <input

@@ -65,6 +65,7 @@ export function reviewQuery(filter: ReviewFilter): "counted" | "unreviewed" | Re
   return filter === "all" ? "counted" : filter;
 }
 
+/** The filters to choose from, and what each is called. */
 export const REVIEW_FILTERS: readonly { value: ReviewFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "unreviewed", label: "Needs review" },
@@ -118,10 +119,12 @@ export function passesOf(outcomes: readonly StopOutcome[]): string {
 
 // --- periods -------------------------------------------------------------------------------------
 
+/** The stretches the Review page can show. */
 export type Period = "day" | "week" | "month";
 
 const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
+/** The stretches to choose from, and how long each is. */
 export const PERIOD_OPTIONS: readonly { value: Period; label: string; ms: number }[] = [
   { value: "day", label: "24 hours", ms: DAY_MS },
   { value: "week", label: "7 days", ms: 7 * DAY_MS },

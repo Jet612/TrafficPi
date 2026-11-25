@@ -42,6 +42,10 @@ const FILE_NAME = "trafficpi-profile.json";
 const isTyping = (target: EventTarget | null): boolean =>
   target instanceof Element && target.closest("input, textarea, select, [contenteditable='true']") !== null;
 
+/**
+ * Where the lines, zones, stop signs and the speed calibration are drawn on the camera's picture,
+ * and saved, exported or imported.
+ */
 export function ZoneEditor() {
   const [state, dispatch] = useReducer(editorReducer, undefined, () => initialEditorState(emptyProfile()));
   const [saved, setSaved] = useState<Saved | null>(null);

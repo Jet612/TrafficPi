@@ -5,6 +5,7 @@ import type { HealthEpisode, HealthSummary, SystemHistory } from "./types";
 /** The stretches of the machine's past that the health card on the System page can show (the server keeps 30 days). */
 export type HealthPeriod = "hour" | "6hours" | "day" | "week" | "month";
 
+/** The stretches to choose from, with the hours the server is asked for. */
 export const HEALTH_PERIODS: readonly { value: HealthPeriod; label: string; hours: number }[] = [
   { value: "hour", label: "1 hour", hours: 1 },
   { value: "6hours", label: "6 hours", hours: 6 },
@@ -13,8 +14,10 @@ export const HEALTH_PERIODS: readonly { value: HealthPeriod; label: string; hour
   { value: "month", label: "30 days", hours: 720 },
 ];
 
+/** The stretch that is shown until another is chosen. */
 export const DEFAULT_HEALTH_PERIOD: HealthPeriod = "day";
 
+/** How many hours a period is, as the server is asked for it. */
 export function periodHours(period: HealthPeriod): number {
   return HEALTH_PERIODS.find((one) => one.value === period)?.hours ?? 24;
 }
@@ -27,6 +30,7 @@ const FLAG_BITS: readonly [number, string][] = [
   [0b1000, "soft temperature limit"],
 ];
 
+/** The flags that are set, by name. */
 export function flagNames(bits: number): string[] {
   return FLAG_BITS.filter(([bit]) => (bits & bit) !== 0).map(([, name]) => name);
 }
@@ -67,6 +71,7 @@ function rangeTitle(startSeconds: number, bucketSeconds: number, timeZone: strin
   return `${startText}–${end.slice(0, 10) === start.slice(0, 10) ? end.slice(11) : `${dayText(end.slice(0, 10), thisYear)}, ${end.slice(11)}`}`;
 }
 
+/** The history as rows, labelled by the clock of the camera's zone. */
 export function healthRows(history: SystemHistory): HealthRow[] {
   const span = history.to_s - history.from_s;
   const thisYear = yearIn(history.to_s * 1000, history.timezone);
@@ -151,6 +156,7 @@ export function minutesText(totalSeconds: number): string {
   return `${Math.floor(hours / 24)} d ${hours % 24} h`;
 }
 
+/** How an episode is marked. */
 export type EpisodeLevel = "warning" | "critical" | "neutral";
 
 /** What an episode is, in the words the whole page uses for it: one word for the Pi slowing itself down. */
@@ -172,6 +178,7 @@ export const EPISODE_MEANING: Record<HealthEpisode["kind"], string> = {
 /** From this reading the Pi throttles hard, and a slowdown that got here is serious. */
 export const HARD_LIMIT_C = 85;
 
+/** An episode, in the words of its row of the table. */
 export interface EpisodeRow {
   key: string;
   kind: HealthEpisode["kind"];
@@ -231,6 +238,7 @@ export function episodeSummary(episodes: readonly HealthEpisode[]): string {
   return parts.join(" · ");
 }
 
+/** One of the numbers over the charts. */
 export interface Tile {
   label: string;
   value: string;

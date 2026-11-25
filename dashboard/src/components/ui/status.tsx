@@ -1,6 +1,7 @@
 import { CircleCheck, CircleDashed, CircleX, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn";
 
+/** How a state is marked. */
 export type StatusLevel = "good" | "warning" | "critical" | "neutral";
 
 const ICON = { good: CircleCheck, warning: TriangleAlert, critical: CircleX, neutral: CircleDashed } as const;

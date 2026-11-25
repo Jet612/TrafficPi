@@ -101,6 +101,7 @@ async function request<T>(
   return (await response.json()) as T;
 }
 
+/** Which passes to list: those in `[fromMs, toMs)`, and of those only what else is named. */
 export interface StopsQuery {
   fromMs: number;
   toMs: number;
@@ -123,6 +124,10 @@ export function stopsQuery(query: StopsQuery): string {
   return params.toString();
 }
 
+/**
+ * The server's endpoints. An answer that is not a success is thrown as an `ApiError`; a request
+ * that was aborted through its `signal` throws what the browser does.
+ */
 export const api = {
   authState: () => request<AuthState>("GET", "/api/auth/state"),
   me: () => request<Me>("GET", "/api/auth/me"),

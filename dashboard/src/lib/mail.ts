@@ -4,11 +4,14 @@ import type { MailRecipient, MailSchedule, MailSend, MailState } from "./types";
 /** How a state is told: an icon and words (see ui/status.tsx), never a colour alone. */
 export type Level = "good" | "warning" | "critical" | "neutral";
 
+/** The days of the week by the server's numbers, Monday first. */
 export const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"] as const;
+/** The same days, cut short. */
 export const WEEKDAYS_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
 
 /** The server's own limits (backend mail/settings.py): the form says so before it is asked. */
 export const MAX_NAME = 60;
+/** The longest the dashboard's address may be, in characters. */
 export const MAX_LINK = 300;
 
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -35,6 +38,7 @@ export interface ScheduleDraft {
   linkUrl: string;
 }
 
+/** The saved schedule as the form begins with it. */
 export function toScheduleDraft(schedule: MailSchedule): ScheduleDraft {
   return {
     enabled: schedule.enabled,
@@ -46,6 +50,7 @@ export function toScheduleDraft(schedule: MailSchedule): ScheduleDraft {
   };
 }
 
+/** A schedule that can be sent, or why there is none. */
 export type DraftResult = { ok: true; schedule: MailSchedule } | { ok: false; problem: string };
 
 /** The schedule to send, or what is wrong with the form, in words. (The server checks all of it again.) */

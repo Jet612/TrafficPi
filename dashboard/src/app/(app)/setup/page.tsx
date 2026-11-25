@@ -5,6 +5,7 @@ import { SettingsCard } from "@/components/settings-card";
 import { StopHoursCard } from "@/components/stop-hours-card";
 import { ZoneEditor } from "@/components/zone-editor";
 
+/** The page's title. */
 export const metadata: Metadata = { title: "Setup" };
 
 const SECTIONS = [
@@ -14,6 +15,7 @@ const SECTIONS = [
   { id: "daily-email", label: "Daily email" },
 ] as const;
 
+/** Everything that can be set, in four cards. */
 export default function SetupPage() {
   return (
     <div className="grid grid-cols-1 gap-4">

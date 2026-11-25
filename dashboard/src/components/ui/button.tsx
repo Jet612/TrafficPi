@@ -26,6 +26,7 @@ const BUSY_PRIMARY = "disabled:border-transparent disabled:bg-accent disabled:te
 
 type Props = React.ComponentProps<"button"> & VariantProps<typeof button> & { busy?: boolean };
 
+/** A button. While it is `busy` it shows a spinner and cannot be pressed. */
 export function Button({ className, variant, size, busy = false, disabled, children, ...props }: Props) {
   return (
     <button

@@ -11,6 +11,7 @@ export const METRIC_SIZE = {
   small: "text-2xl font-semibold leading-8",
 } as const;
 
+/** The name of one of the sizes. */
 export type MetricSize = keyof typeof METRIC_SIZE;
 
 /**

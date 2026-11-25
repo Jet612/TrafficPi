@@ -33,6 +33,7 @@ const shareField = (key: string) => `s:${key}` as const;
 const percent = (n: number) => `${Math.round(n)}%`;
 const plural = (n: number, unit: string) => `${formatCount(n)} ${unit}${n === 1 ? "" : "s"}`;
 
+/** What a `StackedChartCard` shows, and how. */
 export interface StackedChartProps {
   title: string;
   subtitle?: React.ReactNode;

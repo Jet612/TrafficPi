@@ -6,6 +6,7 @@ import { useLiveSelector } from "@/components/live-provider";
 import { sameDrift, type DriftStatus } from "@/lib/drift";
 import type { LiveSnapshot } from "@/lib/live";
 
+/** What the drift check says, for `useLiveSelector`; null while nothing is known. */
 export const selectDrift = (snapshot: LiveSnapshot): DriftStatus | null => snapshot.state?.drift ?? null;
 
 /**

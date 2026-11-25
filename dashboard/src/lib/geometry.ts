@@ -5,8 +5,10 @@
  * with the server about what a usable outline is, or "Save" would fail for no visible reason.
  */
 
+/** `[x, y]`: fractions of the picture, or pixels where a function says so. */
 export type Point = [number, number];
 
+/** How big a picture is drawn, in pixels. */
 export interface Size {
   width: number;
   height: number;
@@ -15,10 +17,13 @@ export interface Size {
 /** A zone is too small to matter below this fraction of the picture (the server's MIN_ZONE_AREA). */
 export const MIN_ZONE_AREA = 1e-4;
 
+/** A number kept from 0 to 1. */
 export const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 
+/** A point kept inside the picture. */
 export const clampPoint = (p: Point): Point => [clamp01(p[0]), clamp01(p[1])];
 
+/** How far apart two points are, in the unit they are in. */
 export const distance = (a: Point, b: Point): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 /** A point in fractions of the picture, as pixels of a picture `size` big. */
@@ -31,6 +36,7 @@ export const toFraction = (px: Point, size: Size): Point =>
 /** The cross product of `a - o` and `b - o`: positive when `b` is to the right of the ray `o -> a`. */
 const cross = (o: Point, a: Point, b: Point): number => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
 
+/** The point of the segment `a-b` that is nearest to `p`; it may be one of the ends. */
 export function closestPointOnSegment(p: Point, a: Point, b: Point): Point {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];
@@ -40,6 +46,7 @@ export function closestPointOnSegment(p: Point, a: Point, b: Point): Point {
   return [a[0] + t * dx, a[1] + t * dy];
 }
 
+/** How far `p` is from the segment `a-b`, in the unit the points are in. */
 export const distanceToSegment = (p: Point, a: Point, b: Point): number => distance(p, closestPointOnSegment(p, a, b));
 
 /**
@@ -60,6 +67,7 @@ export function distanceToPolygon(p: Point, points: readonly Point[]): number {
   return Math.min(...points.map((q, i) => distanceToSegment(p, q, points[(i + 1) % points.length]!)));
 }
 
+/** The upright box just around some points, of which there is at least one. */
 export function boundsOf(points: readonly Point[]): { x0: number; y0: number; x1: number; y1: number } {
   const xs = points.map((p) => p[0]);
   const ys = points.map((p) => p[1]);

@@ -10,6 +10,7 @@ import { crossingHeading } from "@/lib/direction";
 import { formatClock } from "@/lib/format";
 import { sameLines, selectLines } from "@/lib/live-select";
 
+/** The newest counts, one to a line. */
 export function EventsCard() {
   const { today, events, loaded } = useStats();
   const lines = useLiveSelector(selectLines, sameLines);

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Poller } from "./poller";
 
+/** What `usePoll` has so far. */
 export interface PollResult<T> {
   /** The newest answer. Kept while the next one is fetched, so the screen never blanks on a refresh. */
   data: T | null;
@@ -96,6 +97,7 @@ export function useNow(stepMs: number): number {
   );
 }
 
+/** What `useRequest` has so far. */
 export interface RequestResult<T> {
   /** The newest answer, whichever request it came from: see `answeredKey`. */
   data: T | null;

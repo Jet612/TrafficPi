@@ -128,6 +128,7 @@ function UnitField({
   );
 }
 
+/** The general and storage settings, as a form that is saved as a whole. */
 export function SettingsCard() {
   const { remote, recheck } = useSession();
   const [saved, setSaved] = useState<Settings | null>(null);

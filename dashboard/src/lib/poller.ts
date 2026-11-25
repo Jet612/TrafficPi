@@ -1,3 +1,4 @@
+/** What a `Poller` fetches, how often, and who is told. */
 export interface PollerOptions<T> {
   fetcher: (signal: AbortSignal) => Promise<T>;
   intervalMs: number;

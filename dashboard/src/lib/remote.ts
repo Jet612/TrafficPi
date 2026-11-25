@@ -18,6 +18,7 @@ export function stillUrl(n: number): string {
 /** What this viewer is shown. The server decides (`live_video` in /api/auth/me); this only names it. */
 export type PictureMode = "stream" | "still";
 
+/** The picture for a viewer who may, or may not, open the live video. */
 export function pictureMode(liveVideo: boolean): PictureMode {
   return liveVideo ? "stream" : "still";
 }

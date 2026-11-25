@@ -8,6 +8,7 @@ import { useStats } from "@/components/stats-provider";
 import { formatCount } from "@/lib/format";
 import type { TodaySummary } from "@/lib/types";
 
+/** How many vehicles have been counted today, and of what kinds. */
 export function TodayCard() {
   const { today, loaded, failed } = useStats();
   return (

@@ -2,6 +2,7 @@
 import type { Point } from "./geometry";
 import type { LineConfig, Profile, StopSignConfig, ZoneConfig } from "./types";
 
+/** The corners of an upright rectangle, in order. */
 export const rectangle = (x0: number, y0: number, x1: number, y1: number): Point[] => [
   [x0, y0],
   [x1, y0],
@@ -9,6 +10,7 @@ export const rectangle = (x0: number, y0: number, x1: number, y1: number): Point
   [x0, y1],
 ];
 
+/** A counting line across the middle of the picture. */
 export function lineOf(id: string, over: Partial<LineConfig> = {}): LineConfig {
   return {
     id,
@@ -23,6 +25,7 @@ export function lineOf(id: string, over: Partial<LineConfig> = {}): LineConfig {
   };
 }
 
+/** A zone, over the middle of the picture unless it is given corners. */
 export function zoneOf(id: string, points: Point[] = rectangle(0.2, 0.2, 0.8, 0.8), name = ""): ZoneConfig {
   return { id, name, points };
 }
@@ -45,6 +48,7 @@ export function stopOf(id: string, over: Partial<StopSignConfig> = {}): StopSign
   };
 }
 
+/** A profile with these parts and no others. */
 export function profileOf(
   parts: {
     lines?: LineConfig[];

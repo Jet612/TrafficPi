@@ -53,6 +53,10 @@ const PAGE = 10;
 const REFRESH_MS = 15_000;
 const EMPTY: ReadonlySet<number> = new Set();
 
+/**
+ * The passes at the stop signs: how many of each, the list of them, and what a person makes of
+ * each.
+ */
 export function StopsCard() {
   const [stored, setStored] = usePersistentState<{ period?: Period }>("trafficpi.stops", {});
   const period: Period = stored.period ?? "day";

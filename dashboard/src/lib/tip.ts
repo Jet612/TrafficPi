@@ -12,6 +12,7 @@ export interface TipAnchor {
   height: number;
 }
 
+/** The size of the bubble, or of the window, in pixels. */
 export interface TipSize {
   width: number;
   height: number;
@@ -25,6 +26,7 @@ export interface TipPlace {
 
 /** How far the bubble stands from its icon, and the least it keeps from the window's edge, in pixels. */
 export const TIP_GAP = 8;
+/** The least the bubble keeps from the window's edge, in pixels. */
 export const TIP_EDGE = 8;
 
 function clamp(value: number, least: number, most: number): number {

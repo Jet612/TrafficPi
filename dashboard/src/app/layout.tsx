@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+/** What the browser and a search engine are told of every page. */
 export const metadata: Metadata = {
   title: { default: "TrafficPi", template: "%s · TrafficPi" },
   description: "Traffic counts from a camera on a Raspberry Pi.",
@@ -8,6 +9,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+/** How wide the page is on a phone, and the colour of the browser's own bar. */
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -17,6 +19,7 @@ export const viewport: Viewport = {
   ],
 };
 
+/** The document that every page is in. */
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">

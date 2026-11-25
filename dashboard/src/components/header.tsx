@@ -31,6 +31,10 @@ const PAGE_ICON: Record<string, LucideIcon> = {
 /** The header stays at the top of the window, and what sticks under it (a page's own toolbar) starts below it. */
 export const HEADER_HEIGHT = "3.5rem";
 
+/**
+ * The bar over every page: the pages, how things are, the time zone and the way out. On a phone the
+ * pages are in a bar of their own, at the bottom.
+ */
 export function Header() {
   const { username, signOut } = useSession();
   const { confirmLeave } = useUnsaved();

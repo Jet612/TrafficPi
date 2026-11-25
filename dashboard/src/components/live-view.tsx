@@ -88,6 +88,10 @@ function StillPicture({
   );
 }
 
+/**
+ * The camera's picture with the boxes, lines and zones over it. A viewer who may not open the live
+ * video gets a still, without boxes.
+ */
 export function LiveView() {
   const client = useLiveClient();
   const { liveVideo } = useSession();
