@@ -228,7 +228,7 @@ function Highlights({ stats }: { stats: StopStats }) {
   if (misses) {
     facts.push({
       key: "most-misses",
-      label: "Most that did not fully stop",
+      label: "Hour with the most that did not fully stop",
       value: hourRange(misses.item.hour),
       note: `${plural(misses.value, "vehicle")} rolled through or did not stop`,
     });

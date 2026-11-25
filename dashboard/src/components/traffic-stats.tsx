@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { ClassSplit } from "@/components/class-split";
 import { StackedChartCard } from "@/components/stacked-chart";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
@@ -16,6 +17,7 @@ export function TrafficStatsSection({ stats, busy }: { stats: TrafficStats; busy
   const days = stats.by_day.length;
   const busiest = peak(stats.by_hour, (row) => row.total);
   const series = classSeries(stats.by_hour);
+  if (stats.total === 0) return <NothingCounted lines={stats.lines.length} busy={busy} />;
   return (
     <>
       <Counted stats={stats} busy={busy} />
@@ -53,6 +55,29 @@ export function TrafficStatsSection({ stats, busy }: { stats: TrafficStats; busy
       )}
       {days >= 14 && <Weekdays stats={stats} busy={busy} />}
     </>
+  );
+}
+
+/** Nothing to count up or draw: one sentence, and not tiles of dashes over two blank charts. */
+function NothingCounted({ lines, busy }: { lines: number; busy: boolean }) {
+  return (
+    <Card aria-busy={busy} data-testid="data-traffic-none">
+      <CardBody>
+        <p className={cn("max-w-2xl py-2 text-sm text-ink-2 transition-opacity", busy && "opacity-60")}>
+          {lines > 0 ? (
+            "No vehicle has crossed a counting line in this time."
+          ) : (
+            <>
+              No counting line is set up yet.{" "}
+              <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+                Add one on the Setup page
+              </Link>{" "}
+              to see how many vehicles pass, when, and which kinds.
+            </>
+          )}
+        </p>
+      </CardBody>
+    </Card>
   );
 }
 
@@ -151,7 +176,7 @@ function Weekdays({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
             <li key={row.weekday} className="grid grid-cols-[6.5rem_1fr_4.5rem] items-center gap-3 text-sm">
               <span className="truncate text-ink-2">{weekdayName(row.weekday)}</span>
               <span className="flex h-4 items-center">
-                <span className="h-2.5 rounded-r-[4px] bg-accent" style={{ width: `${row.total === 0 ? 0 : Math.max(2, (row.total / largest) * 100)}%` }} aria-hidden="true" />
+                <span data-mark className="h-2.5 rounded-r-[4px] bg-accent" style={{ width: `${row.total === 0 ? 0 : Math.max(2, (row.total / largest) * 100)}%` }} aria-hidden="true" />
               </span>
               <span className="text-right font-medium tabular-nums text-ink">{formatCount(row.total)}</span>
             </li>

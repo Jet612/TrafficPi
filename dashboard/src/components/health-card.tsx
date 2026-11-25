@@ -1,7 +1,8 @@
 "use client";
 
 import { useId, useMemo, useState } from "react";
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipContentProps } from "recharts";
+import dynamic from "next/dynamic";
+import type { TrendLine } from "@/components/health-plot";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
@@ -24,7 +25,6 @@ import {
   summaryTiles,
   temperatureDomain,
   trimLeadingGap,
-  valueTicks,
   type EpisodeRow,
   type HealthPeriod,
   type HealthRow,
@@ -34,16 +34,8 @@ import { describeThrottle } from "@/lib/severity";
 import type { SystemHistory } from "@/lib/types";
 
 const REFRESH_MS = 60_000;
-const TICK = { fill: "var(--ink-2)", fontSize: 12 } as const;
-
-type SeriesKey = "temp" | "fps" | "fpsMin";
-
-interface TrendLine {
-  key: SeriesKey;
-  label: string;
-  color: string;
-  dashed?: boolean;
-}
+/** The charts' code is loaded with the first chart that is drawn; until then, nothing as tall (the card does not jump). */
+const HealthPlot = dynamic(() => import("@/components/health-plot").then((module) => module.HealthPlot), { ssr: false });
 
 /** How the machine has been: a record kept by the vision service, a reading a minute for 30 days. */
 export function HealthCard() {
@@ -97,7 +89,7 @@ export function HealthCard() {
           </p>
         ) : (
           <>
-            <dl className="grid grid-cols-2 gap-3 xl:grid-cols-4" aria-label="This period in numbers">
+            <dl className="grid grid-cols-1 gap-3 min-[22.5rem]:grid-cols-2 xl:grid-cols-4" aria-label="This period in numbers">
               {summaryTiles(data.summary, data).map((tile) => (
                 <StatTile key={tile.label} label={tile.label} value={tile.value} note={tile.note} wrap>
                   {tile.flag &&
@@ -170,7 +162,6 @@ function TrendChart({
   ticks: string[];
   limits?: readonly { y: number; label: string; color: string }[];
 }) {
-  const describedBy = useId();
   const values = rows.flatMap((row) => lines.map((line) => row[line.key])).filter((value): value is number => value !== null);
   const summary =
     values.length === 0
@@ -205,79 +196,14 @@ function TrendChart({
           </ul>
         )}
       </figcaption>
-      <p className="sr-only" id={describedBy}>
-        {summary}
-      </p>
-      <div className="h-[180px]" aria-describedby={describedBy}>
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={rows} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
-            <CartesianGrid vertical={false} stroke="var(--grid)" strokeWidth={1} />
-            <XAxis dataKey="label" ticks={ticks} interval={0} tickLine={false} tick={TICK} stroke="var(--baseline)" tickMargin={6} />
-            <YAxis width={36} domain={domain} ticks={valueTicks(domain)} interval={0} allowDecimals={false} tickLine={false} axisLine={false} tick={TICK} />
-            <Tooltip isAnimationActive={false} cursor={{ stroke: "var(--ink-3)", strokeDasharray: "3 3" }} content={(props) => <HistoryTooltip {...props} />} />
-            {limits.map((limit) => (
-              <ReferenceLine
-                key={limit.y}
-                y={limit.y}
-                stroke={limit.color}
-                strokeDasharray="4 4"
-              />
-            ))}
-            {lines.map((line) => (
-              <Line
-                key={line.key}
-                type="linear"
-                dataKey={line.key}
-                stroke={line.color}
-                strokeWidth={2}
-                strokeDasharray={line.dashed ? "5 4" : undefined}
-                dot={false}
-                activeDot={{ r: 4 }}
-                connectNulls={false}
-                isAnimationActive={false}
-              />
-            ))}
-          </LineChart>
-        </ResponsiveContainer>
+      <div className="h-[180px]">
+        <HealthPlot rows={rows} lines={lines} domain={domain} ticks={ticks} limits={limits} name={summary} />
       </div>
     </figure>
   );
 }
 
 const number = (value: number | null, digits: number, unit: string) => (value === null ? "–" : `${value.toFixed(digits)}${unit}`);
-
-function Item({ label, value }: { label: string; value: string }) {
-  return (
-    <>
-      <dt className="text-ink-2">{label}</dt>
-      <dd className="text-right font-medium tabular-nums text-ink">{value}</dd>
-    </>
-  );
-}
-
-function HistoryTooltip({ active, payload }: TooltipContentProps) {
-  if (!active || !payload || payload.length === 0) return null;
-  const row = payload[0]?.payload as HealthRow | undefined;
-  if (!row) return null;
-  const flags = flagNames(row.flags).map(describeThrottle);
-  return (
-    <div className="min-w-52 rounded-lg border border-edge bg-surface px-3 py-2.5 text-sm shadow-lg">
-      <p className="text-ink-2">{row.title}</p>
-      {row.minutes === 0 ? (
-        <p className="mt-0.5 text-base font-semibold text-ink">Nothing recorded</p>
-      ) : (
-        <dl className="mt-1 grid grid-cols-[auto_auto] gap-x-4 gap-y-0.5">
-          <Item label="Hottest" value={number(row.temp, 1, " °C")} />
-          <Item label="Processor load" value={number(row.cpu, 0, "%")} />
-          <Item label="Frame rate" value={row.fps === null ? "camera away" : number(row.fps, 1, " fps")} />
-          {row.fpsMin !== null && <Item label="Slowest minute" value={number(row.fpsMin, 1, " fps")} />}
-          <Item label="Camera uptime" value={number(row.up, 0, "%")} />
-          {flags.length > 0 && <Item label="The Pi says" value={flags.join("; ")} />}
-        </dl>
-      )}
-    </div>
-  );
-}
 
 /** The same numbers as the charts, for anyone who would rather read them: newest first, only stretches with a record. */
 function HistoryTable({ rows }: { rows: HealthRow[] }) {

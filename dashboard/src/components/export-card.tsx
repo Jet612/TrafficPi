@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import { button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/cn";
 import { exportUrl, type ExportKind } from "@/lib/export";
 
 const FILES: readonly { kind: ExportKind; title: string; text: string }[] = [
@@ -19,17 +20,17 @@ export function ExportCard({ days, range }: { days: number; range: string }) {
       <CardHeader>
         <div>
           <CardTitle>Download as CSV</CardTitle>
-          <CardSubtitle>{range}: the days the page covers. Times are in UTC and in the camera&rsquo;s time zone; speeds are in metres a second.</CardSubtitle>
+          <CardSubtitle>{range !== "" && `${range}: the days the page covers. `}Times are in UTC and in the camera&rsquo;s time zone; speeds are in metres a second.</CardSubtitle>
         </div>
       </CardHeader>
       <CardBody>
         <ul className="grid gap-4 sm:grid-cols-2">
           {FILES.map((file) => (
-            <li key={file.kind} className="flex flex-col items-start gap-2 rounded-lg bg-sunken p-4" data-testid={`export-${file.kind}`}>
+            <li key={file.kind} className="flex min-w-0 flex-col items-start gap-2 rounded-lg bg-sunken p-4" data-testid={`export-${file.kind}`}>
               <p className="text-sm font-medium text-ink">{file.title}</p>
               <p className="text-sm text-ink-2">{file.text}</p>
-              <a href={exportUrl(file.kind, days)} download className={button({ variant: "secondary", size: "sm" })}>
-                <Download className="size-4" aria-hidden="true" />
+              <a href={exportUrl(file.kind, days)} download className={cn(button({ variant: "secondary", size: "sm" }), "mt-auto h-auto min-h-8 max-w-full whitespace-normal py-1 pointer-coarse:h-auto pointer-coarse:min-h-10")}>
+                <Download className="size-4 shrink-0" aria-hidden="true" />
                 Download {file.title.toLowerCase()}
               </a>
             </li>
