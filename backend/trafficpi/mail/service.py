@@ -271,8 +271,8 @@ class MailService:
         late = now - instant
         if late > MAX_LATE_MS:
             note = (
-                f"Not sent: the Pi was not running at the scheduled time and came up "
-                f"{duration_text(late // 60_000)} late."
+                f"Not sent: it could only be made {duration_text(late // 60_000)} after its time "
+                "(the Pi was not running then, or a recipient or the key was missing)."
             )
             self._mail.add_send(
                 scheduled_at=instant,

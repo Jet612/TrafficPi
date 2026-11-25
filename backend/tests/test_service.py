@@ -349,6 +349,7 @@ def test_the_service_gives_up_on_a_camera_that_never_comes_back(store: Store) ->
         service.run(StopRequest())
     assert 0.1 < time.monotonic() - started < 5
     assert source.stops == source.starts  # every failed attempt was cleaned up, and once more
+    assert store.health_count() == 1  # and the minute of the outage was stored on the way out
 
 
 def test_the_give_up_clock_restarts_whenever_frames_flow_again(store: Store) -> None:

@@ -397,6 +397,10 @@ def _put_in_place(
     date. If any of that fails, the old files are put back.
     """
     moment = (now or datetime.now(UTC)).astimezone(UTC)
+    try:  # before anything is moved: what cannot be read must not be found out afterwards
+        rows = {str(k): int(v) for k, v in dict(manifest.get("rows") or {}).items()}
+    except (TypeError, ValueError) as exc:
+        raise BackupError("the backup's manifest is damaged") from exc
     with_evidence = bool(manifest.get("with_evidence")) and (work / EVIDENCE).is_dir()
     incoming = [n for n in (DATABASE, SECRET, MAIL_KEY, REFERENCE) if (work / n).exists()]
     if with_evidence:
@@ -429,7 +433,7 @@ def _put_in_place(
     return RestoreReport(
         schema=str(manifest.get("schema", "")),
         created=str(manifest.get("created", "")),
-        rows={str(k): int(v) for k, v in dict(manifest.get("rows", {})).items()},
+        rows=rows,
         config_only=bool(manifest.get("config_only")),
         with_evidence=with_evidence,
         set_aside=aside if set_aside else None,

@@ -157,8 +157,8 @@ class MailRecipient(Base):
     # The last thing tried with this address, a daily mail or a test: when, and how it went.
     last_at: Mapped[int | None] = mapped_column(Integer)  # ms
     last_kind: Mapped[str | None] = mapped_column(String)  # "daily" or "test"
-    last_status: Mapped[str | None] = mapped_column(String)  # "sent" or "failed"
-    last_detail: Mapped[str | None] = mapped_column(String)  # the reason, when it failed
+    last_status: Mapped[str | None] = mapped_column(String)  # "sent", "retrying" or "failed"
+    last_detail: Mapped[str | None] = mapped_column(String)  # the reason, when it was not sent
 
 
 class MailSend(Base):

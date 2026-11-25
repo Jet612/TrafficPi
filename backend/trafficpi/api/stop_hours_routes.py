@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from starlette.concurrency import run_in_threadpool
 
 from trafficpi.api.schemas import (
     StopHoursConfig,
@@ -124,9 +125,9 @@ def build_router(
         """Save when stop signs are judged, and tell the vision service to read it."""
         ctx = get_ctx(request)
         hours = to_hours(body)  # all of it is checked before any of it is saved
-        ctx.store.set_stop_hours(hours)
+        await run_in_threadpool(ctx.store.set_stop_hours, hours)
         notified = await ctx.vision.reload()  # the vision service reads the hours when told to
-        state = _state(ctx)
+        state = await run_in_threadpool(_state, ctx)
         return StopHoursSaved(config=state.config, status=state.status, vision_notified=notified)
 
     @router.post("/check", response_model=StopHoursStatus)

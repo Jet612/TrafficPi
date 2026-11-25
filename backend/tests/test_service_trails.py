@@ -205,3 +205,16 @@ def test_the_cleanup_runs_again_after_the_set_interval_not_at_every_frame(store:
     store.delete_trails_before = counting  # type: ignore[method-assign]
     run([[] for _ in range(50)], store, config=ServiceConfig(trail_cleanup_every_s=3600.0))
     assert len(calls) == 1  # once, on the first frame, not fifty times
+
+
+def test_a_trail_that_waits_for_the_database_is_stored_though_trails_were_switched_off(
+    store: Store,
+) -> None:
+    """Switching off means no more are made; the one already made was asked for."""
+    service = run([[]], store)
+    service._pending_trails.append(old_trail(5_000))
+    store.set_trail_settings(TrailSettings(enabled=False))
+    service._load_trail_settings()
+    assert service._trails is None
+    service._finish_trails()
+    assert store.trail_count() == 1 and not service._pending_trails

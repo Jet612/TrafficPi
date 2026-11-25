@@ -437,6 +437,16 @@ def test_an_older_schema_is_restored_and_brought_up_to_date(tmp_path: Path) -> N
         pytest.param(lambda m: m.pop("manifest.json"), id="no manifest"),
         pytest.param(lambda m: m.update({"manifest.json": b"{not json"}), id="manifest unreadable"),
         pytest.param(
+            lambda m: m.update(
+                {
+                    "manifest.json": json.dumps(
+                        json.loads(m["manifest.json"]) | {"rows": {"events": "many"}}
+                    ).encode()
+                }
+            ),
+            id="manifest with rows that are not numbers",
+        ),
+        pytest.param(
             lambda m: m.update({"manifest.json": json.dumps({"format": 2}).encode()}),
             id="made by a newer format",
         ),

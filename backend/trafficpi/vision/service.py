@@ -523,7 +523,9 @@ class VisionService:
 
         The service starts and stops the frame source itself, so pass one that is not started. A
         camera that cannot be started, fails or stops delivering is reported through the live
-        state and started again every ``camera_retry_s`` seconds; the loop never gives up.
+        state and started again every ``camera_retry_s`` seconds. After ``camera_giveup_s`` without
+        one, or when it does not stop, ``CameraUnavailable`` is raised, so that a supervisor starts
+        the process afresh; what is in hand is saved first.
         """
         self.beat()
         self._sampler = SystemSampler()
@@ -534,18 +536,18 @@ class VisionService:
         self._load_detection_settings()
         self._load_stop_hours()
         self._start_drift()
-        if not self._open_source(stop):
-            self._finish_health()
-            self._finish_drift()
-            return
         stuck: CameraUnavailable | None = None
+        opened = False
         try:
-            self._loop(stop, max_frames)
+            opened = self._open_source(stop)  # it may also give up (CameraUnavailable)
+            if opened:
+                self._loop(stop, max_frames)
         finally:
-            try:
-                self._close_source()
-            except CameraUnavailable as exc:
-                stuck = exc  # said again below, once what is in hand has been saved
+            if opened:
+                try:
+                    self._close_source()
+                except CameraUnavailable as exc:
+                    stuck = exc  # said again below, once what is in hand has been saved
             self._finish_events()
             self._finish_clean_up()
             self._finish_trails()
@@ -1099,10 +1101,9 @@ class VisionService:
             self._trails.config = config
 
     def _follow_trails(self, result: EngineResult, now_ms: int) -> None:
-        if self._trails is None:
-            return
-        self._pending_trails.extend(self._trails.update(now_ms, result.tracks, result.ended))
-        self._write_trails()
+        if self._trails is not None:
+            self._pending_trails.extend(self._trails.update(now_ms, result.tracks, result.ended))
+        self._write_trails()  # also what was waiting when the trails were switched off
 
     def _write_trails(self) -> None:
         """Store finished trails; if the database is unavailable, keep them for another try.
@@ -1126,10 +1127,9 @@ class VisionService:
 
     def _finish_trails(self) -> None:
         """The service is stopping: the paths in progress are finished and stored as they stand."""
-        if self._trails is None:
-            return
         try:
-            self._pending_trails.extend(self._trails.finish_all())
+            if self._trails is not None:
+                self._pending_trails.extend(self._trails.finish_all())
             self._trail_retry_at = 0.0
             self._write_trails()
         except Exception:
