@@ -1,5 +1,6 @@
 import math
 import random
+import time
 from collections.abc import Iterator, Sequence
 from dataclasses import replace
 
@@ -580,3 +581,46 @@ def test_a_stop_has_a_speed_when_any_of_its_speeds_in_metres_was_measured(field:
     assert replace(bare, **{field: 0.0}).has_speed
     assert replace(bare, **{field: 6.5}).has_speed
     assert not replace(bare, **{field: -1.0}).has_speed
+
+
+def every_start_and_end(samples: Sequence[_Sample], sign: StopSign) -> float:
+    """``longest_still`` done the long way: from every point, as far as it goes."""
+    gap_ns = round(sign.max_gap_s * 1e9)
+    best = 0
+    for i in range(len(samples)):
+        j = i
+        while j + 1 < len(samples) and samples[j + 1].t_ns - samples[j].t_ns <= gap_ns:
+            run = samples[i : j + 2]
+            across = max(s.x for s in run) - min(s.x for s in run)
+            down = max(s.y for s in run) - min(s.y for s in run)
+            if math.hypot(across, down) > 2 * sign.still_radius * samples[j + 1].size:
+                break
+            j += 1
+        best = max(best, samples[j].t_ns - samples[i].t_ns)
+    return best / 1e9
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_the_longest_still_is_found_as_if_every_run_had_been_tried(seed: int) -> None:
+    rng = random.Random(seed)
+    x, y, t, samples = 0.5, 0.5, 0, []
+    for _ in range(rng.randrange(1, 90)):
+        t += rng.choice([66_000_000, 66_000_000, 66_000_000, 133_000_000, 700_000_000])
+        step = rng.choice([0.0, 0.0005, 0.002, 0.02])
+        x += rng.gauss(0, step)
+        y += rng.gauss(0, step)
+        samples.append(_Sample(t, x, y, rng.uniform(0.05, 0.12)))
+    assert longest_still(samples, SIGN) == every_start_and_end(samples, SIGN)
+
+
+def test_a_long_wait_is_judged_in_a_few_milliseconds() -> None:
+    """It happens on the camera's loop. Two minutes took a second, and thirty frames were lost."""
+    rng = random.Random(1)
+    waited = [
+        _Sample(i * 66_000_000, 0.5 + rng.gauss(0, 0.001), 0.5 + rng.gauss(0, 0.001), 0.15)
+        for i in range(1_900)
+    ]
+    off = [_Sample((1_900 + i) * 66_000_000, 0.5 + 0.02 * i, 0.5, 0.15) for i in range(1, 20)]
+    started = time.perf_counter()
+    assert longest_still(waited + off, SIGN) > 120
+    assert time.perf_counter() - started < 0.3  # 7 ms on a Pi 5; the long way takes over a second

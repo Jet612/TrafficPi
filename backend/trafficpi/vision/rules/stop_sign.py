@@ -117,31 +117,74 @@ def longest_still(samples: Sequence[_Sample], sign: StopSign) -> float:
 
     A run of points is still when the box around all of them is no bigger across than twice that
     radius. Runs do not cross a break in the points (``max_gap_s``).
+
+    A run that starts a point later can only reach as far or further, because the box around fewer
+    points is no bigger. So both ends of the run only ever move forward, and the box around it is
+    kept in four queues (``_Extreme``): the work grows with the number of points and not with its
+    square, which for a vehicle that waited two minutes held the camera loop up for a second.
     """
     n = len(samples)
     gap_ns = round(sign.max_gap_s * 1e9)
+    lowest_x, lowest_y = _Extreme(1.0), _Extreme(1.0)
+    highest_x, highest_y = _Extreme(-1.0), _Extreme(-1.0)
     best_ns = 0
+    j = -1  # the last point of the run that starts at i
     for i in range(n):
-        lo_x = hi_x = samples[i].x
-        lo_y = hi_y = samples[i].y
-        j = i
+        if j < i:  # the run before ended here: a new one starts with this point alone
+            j = i
+            lowest_x.restart(i, samples[i].x)
+            highest_x.restart(i, samples[i].x)
+            lowest_y.restart(i, samples[i].y)
+            highest_y.restart(i, samples[i].y)
         while j + 1 < n:
             nxt = samples[j + 1]
             if nxt.t_ns - samples[j].t_ns > gap_ns:
                 break
-            new_lo_x, new_hi_x = min(lo_x, nxt.x), max(hi_x, nxt.x)
-            new_lo_y, new_hi_y = min(lo_y, nxt.y), max(hi_y, nxt.y)
-            if (
-                math.hypot(new_hi_x - new_lo_x, new_hi_y - new_lo_y)
-                > 2 * sign.still_radius * nxt.size
-            ):
+            across = max(highest_x.first, nxt.x) - min(lowest_x.first, nxt.x)
+            down = max(highest_y.first, nxt.y) - min(lowest_y.first, nxt.y)
+            if math.hypot(across, down) > 2 * sign.still_radius * nxt.size:
                 break
-            lo_x, hi_x, lo_y, hi_y = new_lo_x, new_hi_x, new_lo_y, new_hi_y
             j += 1
+            lowest_x.add(j, nxt.x)
+            highest_x.add(j, nxt.x)
+            lowest_y.add(j, nxt.y)
+            highest_y.add(j, nxt.y)
         best_ns = max(best_ns, samples[j].t_ns - samples[i].t_ns)
         if j == n - 1:  # still to the end: no later start can last longer
             break
+        for extreme in (lowest_x, highest_x, lowest_y, highest_y):
+            extreme.leave(i)
     return best_ns / 1e9
+
+
+class _Extreme:
+    """The lowest (``sign`` 1) or the highest (-1) value of a run of points whose two ends move
+    forward: the values that may still become the extreme, best first."""
+
+    __slots__ = ("_kept", "_sign")
+
+    def __init__(self, sign: float) -> None:
+        self._sign = sign
+        self._kept: deque[tuple[int, float]] = deque()
+
+    def restart(self, index: int, value: float) -> None:
+        self._kept.clear()
+        self._kept.append((index, value))
+
+    def add(self, index: int, value: float) -> None:
+        """A point joins the run: the earlier ones it beats can never be the extreme again."""
+        while self._kept and self._kept[-1][1] * self._sign >= value * self._sign:
+            self._kept.pop()
+        self._kept.append((index, value))
+
+    def leave(self, index: int) -> None:
+        """The run's first point leaves it."""
+        if self._kept and self._kept[0][0] == index:
+            self._kept.popleft()
+
+    @property
+    def first(self) -> float:
+        return self._kept[0][1]
 
 
 def _windows(samples: Sequence[_Sample], sign: StopSign) -> Iterator[tuple[int, int]]:
