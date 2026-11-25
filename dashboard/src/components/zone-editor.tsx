@@ -65,7 +65,7 @@ export function ZoneEditor() {
   const [busy, setBusy] = useState<null | "save" | "load" | "picture" | "import">(null);
   const [outcome, setOutcome] = useState<Outcome>(null);
   // Somebody has signed in again: "your session ended" is no longer so.
-  useEffect(() => onResumed(() => setOutcome((before) => (before?.kind === "error" ? null : before))), []);
+  useEffect(() => onResumed(() => setOutcome((before) => (before?.kind === "error" && before.text.startsWith("Your session ended") ? null : before))), []);
   /** Somebody saved another version since this draft was loaded: the server's words for it. */
   const [conflict, setConflict] = useState<string | null>(null);
   const [stillAt, setStillAt] = useState(0); // changes when a new still from the camera is wanted

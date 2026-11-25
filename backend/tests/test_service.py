@@ -529,4 +529,27 @@ def test_switching_evidence_off_does_not_hold_the_loop_up_and_loses_nothing(
         service._note_evidence()
         time.sleep(0.02)
     assert noted == [7]
+    assert not service._retired  # and the seconds of frames it kept are let go
+    store.close()
+
+
+def test_evidence_that_was_switched_off_is_waited_for_when_the_service_stops(
+    tmp_path: Path,
+) -> None:
+    store = open_store(tmp_path)
+    source = ScriptedSource([])
+    service = VisionService(source, ScriptedDetector(source), store, data_dir=tmp_path)
+
+    class Slow(EvidenceRecorder):
+        def close(self) -> None:
+            time.sleep(0.3)
+            with self._lock:
+                self._finished.append(EvidenceFiles(9, "evidence/y.jpg", None))
+
+    noted: list[int] = []
+    store.attach_evidence = lambda event_id, *_: bool(noted.append(event_id))  # type: ignore[method-assign]
+    service._evidence = Slow(tmp_path, min_free_bytes=0)
+    service._retire_evidence()
+    service._finish_evidence()
+    assert noted == [9] and not service._retired
     store.close()

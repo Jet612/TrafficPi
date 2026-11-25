@@ -19,6 +19,7 @@ import json
 import socket
 import struct
 from collections.abc import Collection
+from typing import ClassVar
 
 import h11
 from starlette.datastructures import Headers
@@ -186,6 +187,9 @@ class PatientProtocol(H11Protocol):
     as it likes. A connection that became a WebSocket is no longer this protocol's.
     """
 
+    # Addresses that may have any number of connections: proxies, through which everybody comes.
+    unlimited: ClassVar[frozenset[str]] = frozenset()
+
     _waiting_since: float | None = None  # loop time; None while no request is expected
     _acked: int | None = None  # bytes of our answers the other end has had, when last looked at
     _moving_since = 0.0  # loop time when there were last more of them
@@ -196,7 +200,8 @@ class PatientProtocol(H11Protocol):
         super().connection_made(transport)
         self._waiting_since = self._moving_since = self.loop.time()
         address = self.client[0] if self.client else ""
-        if not is_loopback(address) and self._from(address) > MAX_PER_ADDRESS:
+        known = is_loopback(address) or address.removeprefix("::ffff:") in self.unlimited
+        if not known and self._from(address) > MAX_PER_ADDRESS:
             transport.abort()
             return
         self._look = self.loop.call_later(LOOK_EVERY_S, self._look_at_the_clock)

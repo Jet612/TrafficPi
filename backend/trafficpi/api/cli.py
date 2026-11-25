@@ -174,6 +174,8 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("no user exists yet; create one with `trafficpi-admin set-password`")
     if settings.dashboard_dir is None or not settings.dashboard_dir.is_dir():
         log.warning("no built dashboard found; only the API is served")
+    if settings.trust_proxy_headers:
+        PatientProtocol.unlimited = frozenset(settings.trusted_proxies)
     config = uvicorn.Config(
         app,
         host=args.host,

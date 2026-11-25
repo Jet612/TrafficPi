@@ -405,7 +405,8 @@ class VisionService:
         self._given_evidence = evidence  # used whenever evidence is on, instead of making one
         self._evidence_settings = EvidenceSettings()
         self._evidence_waiting: deque[EvidenceFiles] = deque(maxlen=MAX_PENDING_WRITES)
-        self._retired: deque[EvidenceRecorder] = deque(maxlen=4)  # switched off, perhaps writing
+        # Recorders that were switched off, each with the thread on which it finishes what it has.
+        self._retired: list[tuple[EvidenceRecorder, threading.Thread]] = []
         self._note_retry_at = 0.0  # time.monotonic(): do not note evidence before this
         self._note_tries = 0  # how often the oldest of it has been refused
         self.evidence_written = 0  # events whose picture or clip was written and noted since start
@@ -944,9 +945,14 @@ class VisionService:
     def _note_evidence(self) -> None:
         """Note in the database where written evidence is. What the database does not take is kept
         and tried again as events are (``_write_events``): not at every frame, and not for ever."""
-        for recorder in (self._evidence, *self._retired):
-            if recorder is not None:
-                self._evidence_waiting.extend(recorder.poll())
+        if self._evidence is not None:
+            self._evidence_waiting.extend(self._evidence.poll())
+        for retired in list(self._retired):
+            recorder, thread = retired
+            done_closing = not thread.is_alive()  # asked first: what it wrote last is polled below
+            self._evidence_waiting.extend(recorder.poll())
+            if done_closing:
+                self._retired.remove(retired)  # and with it the seconds of frames it kept
         if time.monotonic() < self._note_retry_at:
             return
         while self._evidence_waiting:
@@ -974,17 +980,23 @@ class VisionService:
         recorder, self._evidence = self._evidence, None
         if recorder is None:
             return
-        self._retired.append(recorder)
         self._dropped_by_finished += recorder.frames_dropped
 
         def close() -> None:
             recorder.close()
             self._skipped_by_finished += recorder.skipped_for_space
 
-        threading.Thread(target=close, name="evidence-closing", daemon=True).start()
+        thread = threading.Thread(target=close, name="evidence-closing", daemon=True)
+        self._retired.append((recorder, thread))
+        thread.start()
 
     def _finish_evidence(self) -> None:
         """Stop the recorder, writing what the frames in hand are enough for, and note it."""
+        for _, thread in self._retired:
+            thread.join(timeout=evidence_module.CLOSE_WITHIN_S)
+        if self._retired:
+            self._note_retry_at = 0.0
+            self._note_evidence()
         recorder = self._evidence
         if recorder is None:
             return

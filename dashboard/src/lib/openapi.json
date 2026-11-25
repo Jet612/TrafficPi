@@ -4426,6 +4426,8 @@
             "name": "recipient_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
               "title": "Recipient Id",
               "type": "integer"
             }
@@ -4466,6 +4468,8 @@
             "name": "recipient_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
               "title": "Recipient Id",
               "type": "integer"
             }

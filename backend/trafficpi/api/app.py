@@ -992,9 +992,11 @@ def create_app(
             raise HTTPException(status_code=404, detail="no such stop event")
         return _stop_out(reviewed, settings.data_dir, ctx.store.current_calibration())
 
-    def evidence_response(event_id: int, kind: Literal["snapshot", "clip"]) -> FileResponse:
+    def evidence_response(
+        request: Request, event_id: int, kind: Literal["snapshot", "clip"]
+    ) -> Response:
         """The picture or the clip of a stop event; a 404 if there is no such event, or none is kept
-        of it.
+        of it. A browser that has it already is told so (304).
         """
         event = ctx.store.stop_event(event_id)
         if event is not None:
@@ -1006,23 +1008,29 @@ def create_app(
             path = None
         if path is None:
             raise HTTPException(status_code=404, detail=f"no {kind} is kept for that stop")
+        stat = path.stat()
+        tag = f'"{stat.st_mtime_ns:x}-{stat.st_size:x}"'
+        headers = {"Cache-Control": EVIDENCE_CACHE, "ETag": tag}
+        if tag in request.headers.get("if-none-match", "") and "range" not in request.headers:
+            return Response(status_code=304, headers=headers)
         return FileResponse(
             path,
             media_type="image/jpeg" if kind == "snapshot" else "video/mp4",
             filename=f"stop-{event_id}{path.suffix}",
             content_disposition_type="inline",  # shown where it is opened; "save as" keeps the name
-            headers={"Cache-Control": EVIDENCE_CACHE},
+            headers=headers,
+            stat_result=stat,
         )
 
     @app.get("/api/stops/{event_id}/snapshot.jpg")
-    def stop_snapshot(event_id: EventId, user: User) -> FileResponse:
+    def stop_snapshot(request: Request, event_id: EventId, user: User) -> Response:
         """The picture of the moment a vehicle crossed the stop line (when one is kept)."""
-        return evidence_response(event_id, "snapshot")
+        return evidence_response(request, event_id, "snapshot")
 
     @app.get("/api/stops/{event_id}/clip.mp4")
-    def stop_clip(event_id: EventId, user: User) -> FileResponse:
+    def stop_clip(request: Request, event_id: EventId, user: User) -> Response:
         """The clip around that moment (when one is kept); it can be played and seeked in."""
-        return evidence_response(event_id, "clip")
+        return evidence_response(request, event_id, "clip")
 
     def reference_taken_at() -> int | None:
         """When the reference picture was kept, in ms since the epoch; None if there is none."""

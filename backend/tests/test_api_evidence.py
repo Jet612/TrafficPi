@@ -114,6 +114,19 @@ def test_the_picture_is_an_image_that_the_browser_may_keep(
     assert answer.headers["content-disposition"] == f'inline; filename="stop-{event_id}.jpg"'
 
 
+def test_a_picture_the_browser_has_is_not_sent_again_but_asked_about(
+    client: TestClient, store: Store, tmp_path: Path
+) -> None:
+    url = f"/api/stops/{kept(store, tmp_path)}/snapshot.jpg"
+    tag = client.get(url).headers["etag"]
+    again = client.get(url, headers={"if-none-match": tag})
+    assert again.status_code == 304 and again.content == b"" and again.headers["etag"] == tag
+    assert again.headers["cache-control"] == "private, no-cache"
+    assert client.get(url, headers={"if-none-match": '"another"'}).status_code == 200
+    client.cookies.clear()
+    assert client.get(url, headers={"if-none-match": tag}).status_code == 401  # after a logout
+
+
 def test_the_clip_is_a_video_that_can_be_played_and_sought_in(
     client: TestClient, store: Store, tmp_path: Path
 ) -> None:
