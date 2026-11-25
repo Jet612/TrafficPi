@@ -117,3 +117,15 @@ def test_the_whole_view_at_the_detectors_size_in_rgb_with_the_focus_fixed(
     assert config["lores"] == {"size": (640, 360), "format": "BGR888"}  # which is RGB in memory
     assert config["controls"]["FrameRate"] == 30.0
     assert config["controls"]["AfMode"] == 0 and config["controls"]["LensPosition"] == 0.0
+
+
+def test_a_still_is_not_waited_for_for_ever() -> None:
+    class Stalled:
+        def capture_array(self, name, wait=None):  # type: ignore[no-untyped-def]
+            assert (name, wait) == ("main", READ_TIMEOUT_S)
+            raise TimeoutError
+
+    source = PiCameraSource()
+    source._picam2 = Stalled()
+    with pytest.raises(TimeoutError):
+        source.capture_still()

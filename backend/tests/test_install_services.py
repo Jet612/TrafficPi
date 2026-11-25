@@ -8,6 +8,10 @@ from pathlib import Path
 
 import pytest
 
+from trafficpi.vision.evidence import CLOSE_WITHIN_S
+from trafficpi.vision.service import ServiceConfig
+from trafficpi.vision.sources import READ_TIMEOUT_S
+
 SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "install_services.sh"
 VENV = Path(__file__).resolve().parents[1] / ".venv" / "bin" / "trafficpi-vision"
 
@@ -162,3 +166,21 @@ def test_a_service_sees_the_checkout_and_its_data_and_nothing_else_in_the_home_f
 def test_the_web_service_has_room_for_connections_that_only_wait() -> None:
     lines = (UNITS / "trafficpi-api.service").read_text().splitlines()
     assert {"MemoryDenyWriteExecute=yes", "LimitNOFILE=65536"} <= set(lines)
+
+
+def test_systemd_waits_longer_than_everything_the_vision_service_may_wait_for() -> None:
+    """Or it is killed with events, trails or a clip still to be written."""
+    unit = (UNITS / "trafficpi-vision.service").read_text()
+    allowed = int(unit.split("TimeoutStopSec=")[1].split()[0])
+    config = ServiceConfig()
+    longest = (
+        READ_TIMEOUT_S  # a read that is going on
+        + config.camera_stop_timeout_s
+        + 1.0  # a clean-up in progress
+        + 5.0  # the evidence's frames, and then its clips
+        + CLOSE_WITHIN_S
+        + 2.0  # a look at the drift
+        + 2.0  # the heartbeat
+        + 5.0  # the web server
+    )
+    assert longest < allowed

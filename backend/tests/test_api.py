@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import json
 import math
 import re
@@ -19,7 +20,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 from tests.fakes import ScriptedDetector, ScriptedSource, car_crossing
-from trafficpi.api.app import create_app
+from trafficpi.api.app import _Viewing, create_app
 from trafficpi.api.auth import COOKIE_NAME, hash_password, password_stamp
 from trafficpi.api.settings import ApiSettings
 from trafficpi.api.vision_client import VisionClient
@@ -1122,3 +1123,57 @@ def test_the_api_works_against_a_real_vision_server(tmp_path: Path, store: Store
     finally:
         api_server.stop()
         vision_server.stop()
+
+
+def test_the_events_are_counted_twice_a_minute_and_not_at_every_poll(
+    logged_in: TestClient, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    counted: list[int] = []
+    monkeypatch.setattr(store, "event_count", lambda: counted.append(1) or len(counted))
+    ctx = logged_in.app.state.ctx  # type: ignore[attr-defined]
+    assert [ctx.total_events() for _ in range(5)] == [1] * 5
+    ctx.counted = (ctx.counted[0] - 31, ctx.counted[1])  # half a minute later
+    assert ctx.total_events() == 2 and len(counted) == 2
+
+
+def test_a_viewer_that_leaves_before_the_first_picture_is_let_go() -> None:
+    """A generator that was never started is never finished: the count and the connection behind it
+    would have stayed."""
+    closed: list[str] = []
+
+    class Upstream(httpx.AsyncByteStream):
+        async def __aiter__(self):  # type: ignore[no-untyped-def]
+            yield b"--frame\r\n"
+
+        async def aclose(self) -> None:
+            closed.append("upstream")
+
+    async def leaves_at_once(_message: Message) -> None:
+        raise OSError("the browser has gone")
+
+    async def go() -> None:
+        transport = httpx.MockTransport(
+            lambda _request: httpx.Response(200, stream=Upstream(), headers={"content-type": "x/y"})
+        )
+        _, chunks = await VisionClient("http://v", transport=transport).open_preview()
+
+        async def done() -> None:
+            closed.append("counted")
+            await chunks.aclose()
+
+        async def content():  # type: ignore[no-untyped-def]
+            async for chunk in chunks:
+                yield chunk
+
+        viewing = _Viewing(content(), media_type="x/y", done=done)
+        scope = {"type": "http", "method": "GET", "headers": [], "asgi": {"spec_version": "2.4"}}
+
+        async def receive() -> Message:
+            await asyncio.sleep(10)
+            return {"type": "http.disconnect"}
+
+        with contextlib.suppress(Exception, BaseExceptionGroup):
+            await viewing(scope, receive, leaves_at_once)
+
+    asyncio.run(asyncio.wait_for(go(), 10))
+    assert closed == ["counted", "upstream"]

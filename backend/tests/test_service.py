@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from tests.calibrations import CALIBRATION
 from tests.fakes import ScriptedDetector, ScriptedSource, car_crossing
 from trafficpi.core.clock import WallClock
 from trafficpi.core.evidence_settings import EvidenceSettings
@@ -14,6 +15,7 @@ from trafficpi.core.types import Detection
 from trafficpi.db import create_db_engine, upgrade_to_head
 from trafficpi.db.store import Store, open_store
 from trafficpi.vision import evidence as evidence_module
+from trafficpi.vision import service as service_module
 from trafficpi.vision.evidence import EvidenceFiles, EvidenceRecorder
 from trafficpi.vision.rules import CountEvent
 from trafficpi.vision.service import (
@@ -552,4 +554,36 @@ def test_evidence_that_was_switched_off_is_waited_for_when_the_service_stops(
     service._retire_evidence()
     service._finish_evidence()
     assert noted == [9] and not service._retired
+    store.close()
+
+
+def test_a_new_road_map_is_worked_out_before_the_loop_needs_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It takes over a second, which on the loop would be thirty frames."""
+    store = open_store(tmp_path)
+    store.set_profile({"lines": []})
+    threads: list[str] = []
+    real = service_module.compiled_calibration
+
+    def slow(config):  # type: ignore[no-untyped-def]
+        threads.append(threading.current_thread().name)
+        time.sleep(0.3)
+        return real(config)
+
+    monkeypatch.setattr(service_module, "compiled_calibration", slow)
+    source = ScriptedSource([[] for _ in range(5)])
+    service = VisionService(source, ScriptedDetector(source), store)
+    service.run(StopRequest())
+    store.set_profile({"calibration": CALIBRATION})
+    started = time.monotonic()
+    service.request_reload()
+    assert (
+        time.monotonic() - started < 0.25 and not service._reload.is_set()
+    )  # not yet, and not here
+    assert service._reload.wait(5) and threads == ["calibration"]
+    service.load_profile()
+    service._reload.clear()
+    service.request_reload()  # the same road: nothing to work out
+    assert service._reload.is_set() and threads == ["calibration"]
     store.close()
