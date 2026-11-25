@@ -8,18 +8,22 @@ import {
   OUTCOME_LEVEL,
   PERIOD_OPTIONS,
   REVIEW_FILTERS,
+  SERVER_LIMIT,
   counted,
+  holdOrder,
   isDefaultOutcomes,
   listTotal,
   listedPasses,
   measuredSpeedParts,
   nextReview,
   numbersText,
+  pagedPasses,
   passText,
   passesOf,
   periodRange,
   reviewProgress,
   reviewQuery,
+  rowTimeText,
   signLabel,
   slowestText,
   summarySentence,
@@ -124,11 +128,38 @@ describe("the summary in words", () => {
 });
 
 describe("which pass it is", () => {
-  it("names the vehicle, the stop sign and the second, in the zone of the camera", () => {
-    const at = Date.UTC(2026, 9, 9, 14, 5, 9);
-    expect(passText({ label: "car", t: at }, "Elm Street", "UTC")).toBe("car at Elm Street, Fri, Oct 9, 2026, 14:05:09");
-    expect(passText({ label: "truck", t: at }, "Stop sign 2", "America/New_York")).toBe("truck at Stop sign 2, Fri, Oct 9, 2026, 10:05:09");
-    expect(passText({ label: null, t: at }, "Elm Street", "UTC")).toBe("vehicle at Elm Street, Fri, Oct 9, 2026, 14:05:09");
+  const at = Date.UTC(2026, 9, 9, 14, 5, 9);
+
+  it("names the vehicle, what it did, the stop sign and the second, in the zone of the camera", () => {
+    expect(passText({ label: "car", t: at, outcome: "rolling" }, "Elm Street", "UTC")).toBe("car that rolled through at Elm Street, Fri, Oct 9, 2026, 14:05:09");
+    expect(passText({ label: "truck", t: at, outcome: "did_not_stop" }, "Stop sign 2", "America/New_York")).toBe(
+      "truck that did not stop at Stop sign 2, Fri, Oct 9, 2026, 10:05:09",
+    );
+    expect(passText({ label: null, t: at, outcome: "stopped" }, "Elm Street", "UTC")).toBe("vehicle that stopped at Elm Street, Fri, Oct 9, 2026, 14:05:09");
+    expect(passText({ label: "bus", t: at, outcome: "indeterminate" }, "Elm Street", "UTC")).toBe("bus with an unclear pass at Elm Street, Fri, Oct 9, 2026, 14:05:09");
+  });
+
+  it("says no time while the zone is not known, instead of one in UTC", () => {
+    expect(passText({ label: "car", t: at, outcome: "stopped" }, "Elm Street", null)).toBe("car that stopped at Elm Street");
+  });
+});
+
+describe("when a pass was, in its row", () => {
+  const now = Date.UTC(2026, 9, 9, 14, 5, 30);
+
+  it("says the clock as well as how long ago, which the passes of one minute share", () => {
+    expect(rowTimeText(now - 20_000, "UTC", now)).toBe("14:05, just now");
+    expect(rowTimeText(now - 5 * 60_000, "America/New_York", now)).toBe("10:00, 5 min ago");
+  });
+
+  it("is the clock alone once that is what the moment is", () => {
+    expect(rowTimeText(Date.UTC(2026, 9, 9, 8, 0), "UTC", now)).toBe("08:00");
+    expect(rowTimeText(Date.UTC(2026, 9, 8, 22, 7), "UTC", now)).toBe("Yesterday, 22:07");
+  });
+
+  it("names no clock time before the zone is known", () => {
+    expect(rowTimeText(now - 5 * 60_000, null, now)).toBe("5 min ago");
+    expect(rowTimeText(Date.UTC(2026, 9, 9, 8, 0), null, now)).toBe("–");
   });
 });
 
@@ -301,37 +332,80 @@ describe("the passes listed while a review is made", () => {
   const one = pass(3);
   const two = pass(2);
   const three = pass(1);
+  const ASKED = 1_000;
+  /** Reviews whose answers came after the list on show was asked for. */
+  const given = (...answers: [number, StopOut][]) => new Map(answers.map(([id, row]) => [id, { row, at: ASKED + 1 }]));
 
   it("lists what the server sent, with the changes made here", () => {
     const called = pass(2, { review: "false_positive" });
-    const rows = listedPasses([one, two, three], new Map([[2, called]]), new Set(), 10);
+    const rows = listedPasses([one, two, three], ASKED, given([2, called]), new Set(), 10);
     expect(rows.map((row) => [row.id, row.review])).toEqual([[3, null], [2, "false_positive"], [1, null]]);
   });
 
   it("puts a pass that was reviewed here back where it was when the server no longer lists it", () => {
     // called a false alarm under "All": the server leaves it out from now on, and the row (with its Undo) must not go
     const called = pass(2, { review: "false_positive" });
-    const rows = listedPasses([one, three], new Map([[2, called]]), new Set([2]), 10);
+    const rows = listedPasses([one, three], ASKED, given([2, called]), new Set([2]), 10);
     expect(rows.map((row) => row.id)).toEqual([3, 2, 1]);
     expect(rows[1]?.review).toBe("false_positive");
   });
 
   it("does not put back a pass that nobody reviewed here, or one the page does not reach", () => {
     const called = pass(2, { review: "false_positive" });
-    expect(listedPasses([one, three], new Map([[2, called]]), new Set(), 10).map((row) => row.id)).toEqual([3, 1]);
+    expect(listedPasses([one, three], ASKED, given([2, called]), new Set(), 10).map((row) => row.id)).toEqual([3, 1]);
     // a full page of two ends at 3: a pass older than that is for "Show more", not for this page
-    expect(listedPasses([one, pass(2)], new Map([[1, pass(1, { review: "confirmed" })]]), new Set([1]), 2).map((row) => row.id)).toEqual([3, 2]);
+    expect(listedPasses([one, pass(2)], ASKED, given([1, pass(1, { review: "confirmed" })]), new Set([1]), 2).map((row) => row.id)).toEqual([3, 2]);
     // but one newer than the oldest of a full page is inside it
-    expect(listedPasses([one, three], new Map([[2, called]]), new Set([2]), 2).map((row) => row.id)).toEqual([3, 2, 1]);
+    expect(listedPasses([one, three], ASKED, given([2, called]), new Set([2]), 2).map((row) => row.id)).toEqual([3, 2, 1]);
   });
 
   it("keeps the only pass of a list that has just become empty", () => {
     const called = pass(2, { review: "false_positive" });
-    expect(listedPasses([], new Map([[2, called]]), new Set([2]), 10).map((row) => row.id)).toEqual([2]);
+    expect(listedPasses([], ASKED, given([2, called]), new Set([2]), 10).map((row) => row.id)).toEqual([2]);
   });
 
   it("does not list a pass twice when the server still lists it", () => {
     const confirmed = pass(2, { review: "confirmed" });
-    expect(listedPasses([one, two, three], new Map([[2, confirmed]]), new Set([2]), 10).map((row) => row.id)).toEqual([3, 2, 1]);
+    expect(listedPasses([one, two, three], ASKED, given([2, confirmed]), new Set([2]), 10).map((row) => row.id)).toEqual([3, 2, 1]);
+  });
+
+  it("takes the server's row again once the list was asked for after the review: it may have been changed elsewhere since", () => {
+    const confirmed = given([2, pass(2, { review: "confirmed" })]);
+    const elsewhere = pass(2, { review: "false_positive", reviewed_at: 99 });
+    expect(listedPasses([one, elsewhere], ASKED + 1, confirmed, new Set([2]), 10)[1]?.review).toBe("false_positive");
+    expect(listedPasses([one, two], ASKED + 500, confirmed, new Set([2]), 10)[1]?.review).toBeNull(); // taken back on another device
+    expect(listedPasses([one, two], ASKED, confirmed, new Set([2]), 10)[1]?.review).toBe("confirmed"); // an answer that was on its way before the review
+  });
+
+  it("holds the rows that are on show while somebody is in the list, and counts the newer ones", () => {
+    const held = [one, two];
+    const changed = pass(2, { review: "confirmed" });
+    expect(holdOrder(held, [pass(5), pass(4), one, changed])).toEqual({ rows: [one, changed], fresh: 2 });
+    // pushed past the limit by the newer ones, a row that is held stays
+    expect(holdOrder(held, [pass(5), pass(4)])).toEqual({ rows: [one, two], fresh: 2 });
+    // "Show more" adds below
+    expect(holdOrder(held, [one, two, three])).toEqual({ rows: [one, two, three], fresh: 0 });
+  });
+
+  it("is the list as it is when nothing is held", () => {
+    expect(holdOrder(null, [one, two])).toEqual({ rows: [one, two], fresh: 0 });
+    expect(holdOrder([], [one])).toEqual({ rows: [one], fresh: 0 });
+  });
+
+  it("asks for a long list in pages the server allows, each from where the last one ended", async () => {
+    const all = Array.from({ length: 1_203 }, (_, index) => pass(5_000 - index));
+    const asked: [number, number | undefined][] = [];
+    const page = async (limit: number, beforeId: number | undefined) => {
+      asked.push([limit, beforeId]);
+      return all.filter((row) => beforeId === undefined || row.id < beforeId).slice(0, limit);
+    };
+    expect((await pagedPasses(10, page)).length).toBe(10);
+    expect(asked).toEqual([[10, undefined]]);
+    asked.length = 0;
+    expect((await pagedPasses(510, page)).map((row) => row.id)).toEqual(all.slice(0, 510).map((row) => row.id));
+    expect(asked).toEqual([[SERVER_LIMIT, undefined], [10, 4_501]]);
+    asked.length = 0;
+    expect((await pagedPasses(2_000, page)).length).toBe(1_203); // ends where the record does
+    expect(asked.map(([limit]) => limit)).toEqual([500, 500, 500]);
   });
 });

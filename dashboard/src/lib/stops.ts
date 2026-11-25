@@ -1,5 +1,5 @@
 import { classSingular } from "./classes";
-import { formatCount, fullTimeText } from "./format";
+import { formatCount, fullTimeText, momentText, timeText } from "./format";
 import { displayName, findElement } from "./profile";
 import { SIZE_METRES, inUnits, roughSpeed, speedShort, unitName, type SpeedUnits } from "./speed";
 import type { Profile, ReviewState, StopOut, StopOutcome, StopSummary, StopTotals } from "./types";
@@ -21,6 +21,14 @@ const OUTCOME_VERB: Record<StopOutcome, string> = {
   rolling: "rolled through",
   did_not_stop: "did not stop",
   indeterminate: "unclear",
+};
+
+/** How an outcome is said of one vehicle ("car that rolled through at Elm Street"). */
+const OUTCOME_CLAUSE: Record<StopOutcome, string> = {
+  stopped: "that stopped",
+  rolling: "that rolled through",
+  did_not_stop: "that did not stop",
+  indeterminate: "with an unclear pass",
 };
 
 /** The status each outcome is shown with: always an icon and words as well as a colour. */
@@ -202,9 +210,25 @@ export function numbersText(
   return parts.join(" · ");
 }
 
-/** Which pass this is, in a few words, to say what a button or a picture belongs to: "car at Elm Street, Fri, Oct 9, 2026, 14:05:09". */
-export function passText(stop: Pick<StopOut, "label" | "t">, sign: string, zone: string): string {
-  return `${classSingular(stop.label ?? "").toLowerCase()} at ${sign}, ${fullTimeText(stop.t, zone)}`;
+/**
+ * Which pass this is and what became of it, in a few words, to say what a button or a picture belongs to:
+ * "car that rolled through at Elm Street, Fri, Oct 9, 2026, 14:05:09". Without a zone (it is not known
+ * yet) the time is left out rather than said in the wrong one.
+ */
+export function passText(stop: Pick<StopOut, "label" | "t" | "outcome">, sign: string, zone: string | null): string {
+  const what = `${classSingular(stop.label ?? "").toLowerCase()} ${OUTCOME_CLAUSE[stop.outcome]} at ${sign}`;
+  return zone === null ? what : `${what}, ${fullTimeText(stop.t, zone)}`;
+}
+
+/**
+ * When a pass was, in its row: the clock, and beside it how long ago while that is under an hour ("14:05,
+ * just now"), because ten passes in one minute would otherwise all say the same. Until the zone is known
+ * only how long ago can be said, and for an older pass nothing.
+ */
+export function rowTimeText(ms: number, zone: string | null, nowMs: number): string {
+  const recent = nowMs - ms < 3_600_000;
+  if (zone === null) return recent ? momentText(ms, "UTC", nowMs) : "–"; // a recent moment names no clock time, so no zone is said
+  return recent ? `${timeText(ms, zone)}, ${momentText(ms, zone, nowMs)}` : momentText(ms, zone, nowMs);
 }
 
 /** The name of a stop sign: its own, or its place in the list; a sign that was deleted since is said to be. */
@@ -213,7 +237,28 @@ export function signLabel(profile: Profile | null, id: string): string {
   return findElement(profile, { kind: "stop", id }) ? displayName(profile, { kind: "stop", id }) : "Removed stop sign";
 }
 
-// --- passes just reviewed ------------------------------------------------------------------------
+// --- the list ------------------------------------------------------------------------------------
+
+/** The most passes the server sends at once. */
+export const SERVER_LIMIT = 500;
+
+/** The newest `limit` passes, in as many pages as the server's limit makes of them; each is asked from where the one before it ended. */
+export async function pagedPasses(limit: number, page: (limit: number, beforeId: number | undefined) => Promise<StopOut[]>): Promise<StopOut[]> {
+  const rows: StopOut[] = [];
+  while (rows.length < limit) {
+    const want = Math.min(SERVER_LIMIT, limit - rows.length);
+    const got = await page(want, rows.at(-1)?.id);
+    rows.push(...got);
+    if (got.length < want) break;
+  }
+  return rows;
+}
+
+/** What the server answered to a review made here, and when the answer came. */
+export interface ReviewAnswer {
+  row: StopOut;
+  at: number;
+}
 
 /**
  * The passes to list: what the server answered, with the changes made in this view, and the passes
@@ -222,22 +267,48 @@ export function signLabel(profile: Profile | null, id: string): string {
  * vanished the moment it was pressed, the Undo beside it and the window it was opened in would go with
  * it. Newest first, as the server sends them.
  *
+ * A review made here stands in for the server's row only until the list has been asked for again
+ * (`askedAt` is when it was): a row asked for after the answer came has that review in it, and anything another
+ * device has made of the pass since.
+ *
  * A kept pass is put back only where the page reaches: it is not added beyond the oldest of a full page,
  * which a "Show more" would reach.
  */
 export function listedPasses(
   fetched: readonly StopOut[],
-  changed: ReadonlyMap<number, StopOut>,
+  askedAt: number,
+  changed: ReadonlyMap<number, ReviewAnswer>,
   kept: ReadonlySet<number>,
   limit: number,
 ): StopOut[] {
-  const rows = fetched.map((row) => changed.get(row.id) ?? row);
+  const rows = fetched.map((row) => {
+    const answer = changed.get(row.id);
+    return answer !== undefined && answer.at > askedAt ? answer.row : row;
+  });
   const have = new Set(rows.map((row) => row.id));
   const oldest = fetched.length === 0 ? Number.NEGATIVE_INFINITY : (fetched[fetched.length - 1]?.id ?? Number.NEGATIVE_INFINITY);
   const reachable = (id: number) => fetched.length < limit || id > oldest;
   for (const id of kept) {
-    const row = changed.get(id);
+    const row = changed.get(id)?.row;
     if (row !== undefined && !have.has(id) && reachable(id)) rows.push(row);
   }
   return rows.sort((a, b) => b.id - a.id);
+}
+
+/**
+ * The list while somebody is in the middle of it (a finger on it, the keyboard in it): the rows that were
+ * on show stay, in their order and with their newest values, so that a press lands on the row it was meant for.
+ * Newer passes wait, and are only counted (`fresh`); older ones, that a "Show more" brought, are added below.
+ * With nothing held, the list as it is.
+ */
+export function holdOrder(held: readonly StopOut[] | null, latest: readonly StopOut[]): { rows: StopOut[]; fresh: number } {
+  if (held === null || held.length === 0) return { rows: [...latest], fresh: 0 };
+  const now = new Map(latest.map((row) => [row.id, row]));
+  const ids = held.map((row) => row.id);
+  const newest = Math.max(...ids);
+  const oldest = Math.min(...ids);
+  return {
+    rows: [...held.map((row) => now.get(row.id) ?? row), ...latest.filter((row) => row.id < oldest)],
+    fresh: latest.filter((row) => row.id > newest).length,
+  };
 }
