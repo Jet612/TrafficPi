@@ -312,7 +312,11 @@ export interface paths {
         };
         /** Get Profile */
         get: operations["get_profile_api_profile_get"];
-        /** Put Profile */
+        /**
+         * Put Profile
+         * @description Save the profile. With ``base_version``, the version it was made from: a 409 if another
+         *     has been saved since, so that two open pages do not undo each other's work.
+         */
         put: operations["put_profile_api_profile_put"];
         post?: never;
         delete?: never;
@@ -2589,7 +2593,9 @@ export interface operations {
     };
     put_profile_api_profile_put: {
         parameters: {
-            query?: never;
+            query?: {
+                base_version?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;

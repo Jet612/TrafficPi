@@ -4509,7 +4509,28 @@
         "summary": "Get Profile"
       },
       "put": {
+        "description": "Save the profile. With ``base_version``, the version it was made from: a 409 if another\nhas been saved since, so that two open pages do not undo each other's work.",
         "operationId": "put_profile_api_profile_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "base_version",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 9223372036854775807,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Base Version"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
