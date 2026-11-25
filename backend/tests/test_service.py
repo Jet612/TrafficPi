@@ -2,6 +2,7 @@ import json
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +10,8 @@ from tests.fakes import ScriptedDetector, ScriptedSource, car_crossing
 from trafficpi.core.clock import WallClock
 from trafficpi.core.types import Detection
 from trafficpi.db import create_db_engine, upgrade_to_head
-from trafficpi.db.store import Store
+from trafficpi.db.store import Store, open_store
+from trafficpi.vision import evidence as evidence_module
 from trafficpi.vision.service import CameraUnavailable, LiveState, ServiceConfig, VisionService
 from trafficpi.vision.shutdown import StopRequest
 
@@ -114,6 +116,78 @@ def test_a_database_failure_neither_stops_the_loop_nor_loses_the_count(
     events = store.recent_events()
     assert [e.track_id for e in reversed(events)] == [1, 2]  # in the order they happened
     assert service._pending == deque()
+
+
+def test_an_event_that_could_not_be_stored_is_tried_again_though_nothing_else_happens(
+    store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On a quiet street the next event may be an hour away, and a restart sooner."""
+    store.set_profile(LINE_PROFILE)
+    real, tries, stored_at = store.record_count, [], []
+    monkeypatch.setattr("trafficpi.vision.service.EVENT_RETRY_S", 0.02)
+    holder: list[VisionService] = []
+
+    def flaky(*args, **kwargs):  # type: ignore[no-untyped-def]
+        tries.append(holder[0].frames)
+        if len(tries) < 3:
+            raise OSError("database is locked")
+        stored_at.append(holder[0].frames)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(store, "record_count", flaky)
+    script = car_crossing() + [[] for _ in range(100)]
+    source = ScriptedSource(script, on_read=lambda i: time.sleep(0.001))
+    holder.append(service_for(None, store, source=source))
+    holder[0].run(StopRequest())
+    assert len(tries) == 3 and holder[0].events_recorded == 1 and holder[0].events_lost == 0
+    assert stored_at[0] < 199  # by the loop itself, and not only as the service stopped
+
+
+def test_an_event_the_database_will_never_take_does_not_hold_up_the_others(
+    store: Store, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    store.set_profile(LINE_PROFILE)
+    monkeypatch.setattr("trafficpi.vision.service.EVENT_RETRY_S", 0.0)
+    real = store.record_count
+
+    def refuses_the_first(event, *args, **kwargs):  # type: ignore[no-untyped-def]
+        if event.track_id == 1:
+            raise ValueError("this one is not right")
+        return real(event, *args, **kwargs)
+
+    monkeypatch.setattr(store, "record_count", refuses_the_first)
+    service = service_for(two_cars_in_turn(), store)
+    service.run(StopRequest())
+    assert service.events_lost == 1 and service.events_recorded == 1
+    assert [e.track_id for e in store.recent_events()] == [2]
+    assert "is given up" in caplog.text
+
+
+def test_deleting_what_is_old_does_not_hold_the_loop_up(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ten thousand files take a third of a second to look at: ten frames of every vehicle."""
+    store = open_store(tmp_path)
+    deleting, finished = threading.Event(), []
+
+    def slow(*_args, **_kwargs):  # type: ignore[no-untyped-def]
+        deleting.set()
+        time.sleep(0.5)
+        finished.append(service.frames)
+        return 0, 0
+
+    monkeypatch.setattr(evidence_module, "clean_up", slow)
+    source = ScriptedSource([[] for _ in range(60)], on_read=lambda i: time.sleep(0.001))
+    service = VisionService(
+        source,
+        ScriptedDetector(source),
+        store,
+        data_dir=tmp_path,
+        config=ServiceConfig(clean_up_on_thread=True),
+    )
+    service.run(StopRequest())
+    assert deleting.is_set() and finished == [60]  # all the frames had been seen meanwhile
+    store.close()
 
 
 def test_stop_requests_and_frame_limits_end_the_loop(store: Store) -> None:

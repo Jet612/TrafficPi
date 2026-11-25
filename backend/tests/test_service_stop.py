@@ -135,10 +135,10 @@ def test_a_database_that_fails_for_a_while_loses_no_stop(
     script = car_driving(FULL_STOP) + [[] for _ in range(30)]  # empty frames: the retry happens
     with caplog.at_level(logging.ERROR, logger="trafficpi.vision"):
         service = run(script, store)
-    # the next event is what triggers the retry; with none, it is kept waiting for the next one
+    # no other event came to bring it along: it is stored, at the latest as the service stops
     assert failures == [1]
     assert any("could not store an event" in r.getMessage() for r in caplog.records)
-    assert len(service._pending) == 1
+    assert len(service._pending) == 0 and stops(store) == [("elm", "stopped", "car")]
 
 
 def test_a_pass_is_logged_in_words(store: Store, caplog: pytest.LogCaptureFixture) -> None:

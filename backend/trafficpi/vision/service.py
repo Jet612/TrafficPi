@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from sqlalchemy.exc import OperationalError
 
 from trafficpi.core.clock import WallClock, resolve_timezone
 from trafficpi.core.coco import PERSON_CLASS_ID
@@ -54,6 +55,10 @@ from trafficpi.vision.trails import FinishedTrail, TrailConfig, TrailRecorder, t
 log = logging.getLogger("trafficpi.vision")
 
 MAX_PENDING_WRITES = 1000
+EVENT_RETRY_S = 5.0  # after a failed write of an event, wait this long before trying again
+# An event that the database refuses this often, for a reason that is not the database being busy or
+# away, is not one it will ever take: it is given up, so that those after it are not held up too.
+MAX_EVENT_TRIES = 5
 MAX_PENDING_TRAILS = 2000
 TRAIL_RETRY_S = 5.0  # after a failed write, wait this long before trying again
 MAX_PENDING_HEALTH = 2_000  # minutes of health kept in memory while the database is away
@@ -86,6 +91,11 @@ class ServiceConfig:
         6 * 3600.0
     )  # how often trails older than the owner wants are deleted
     evidence_cleanup_every_s: float = 600.0  # and evidence that is too old or too much
+    # Whether that deleting has a thread of its own, as it does in the running service. There are
+    # some ten thousand files to look at and it takes a third of a second, ten frames, in which the
+    # stop-sign rule would see a break in every vehicle's track. Off here, so that a test sees what
+    # was deleted at once, and because a database in memory has one connection for every thread.
+    clean_up_on_thread: bool = False
     # The loop counts as stuck when it has not moved for this long (see VisionService.alive). It
     # has to be longer than the slowest thing the loop legitimately waits for: a read gives up
     # after 5 s, starting the camera takes a few, a clean-up pass or a busy database a few more.
@@ -104,7 +114,7 @@ class LiveState:
         self._condition = threading.Condition()
         self._stale_after_s = stale_after_s
         self._last_frame_at = 0.0  # time.monotonic() when the newest frame arrived
-        self._started = time.time()
+        self._started = time.monotonic()
         self._frame_index = -1
         self._image: np.ndarray | None = None
         self._frame_seq = 0
@@ -258,7 +268,7 @@ class LiveState:
             if not camera_ok:
                 fps = 0.0
             return {
-                "uptime_s": round(time.time() - self._started, 1),
+                "uptime_s": round(time.monotonic() - self._started, 1),
                 "updated_ms": self._updated_ms,
                 "frame": self._frame_index,
                 "fps": round(fps, 1),
@@ -349,6 +359,10 @@ class VisionService:
         self._stop_check_failing = False  # so that a check that always fails says so once
         self.stops_skipped = 0  # passes turned away by the hours since the service started
         self._pending: deque[tuple[CountEvent | StopEvent, int]] = deque(maxlen=MAX_PENDING_WRITES)
+        self._event_retry_at = 0.0  # time.monotonic(): do not try to store events before this
+        self._event_tries = 0  # how often the oldest of them has been refused
+        self.events_lost = 0  # events the database would not take, however often it was asked
+        self._cleaner: threading.Thread | None = None  # deletes what is old (see _clean_up_if_due)
         self.profile_version = 0
         self._active_profile: Profile | None = None  # what the engine is running on right now
         self.frames = 0
@@ -507,6 +521,8 @@ class VisionService:
                 self._close_source()
             except CameraUnavailable as exc:
                 stuck = exc  # said again below, once what is in hand has been saved
+            self._finish_events()
+            self._finish_clean_up()
             self._finish_trails()
             self._finish_health()
             self._finish_evidence()
@@ -612,10 +628,9 @@ class VisionService:
             self.live.publish_frame(frame, result.tracks, now_ms, 1 / max(interval, 1e-6))
             self.frames += 1
 
-            if time.monotonic() >= self._next_trail_cleanup:
-                self._clean_up_trails()
-            if self._data_dir is not None and time.monotonic() >= self._next_evidence_cleanup:
-                self._clean_up_evidence()
+            if self._pending:  # the database was away when the last event happened
+                self._write_events()
+            self._clean_up_if_due()
 
     # --- the frame source's life cycle ------------------------------------------------------
 
@@ -686,6 +701,18 @@ class VisionService:
         self._pending.append((event, occurred_at_ms))
         if isinstance(event, CountEvent):
             self.live.add_event(event, occurred_at_ms)
+        self._write_events()
+
+    def _write_events(self) -> None:
+        """Store the events that are waiting, oldest first.
+
+        When the database does not answer they are kept, and tried again a few seconds later,
+        whether or not anything else has happened by then: on a quiet street the next event may be
+        an hour away. An event it goes on refusing for another reason is given up after
+        ``MAX_EVENT_TRIES``, with an error in the journal, and the rest are stored.
+        """
+        if time.monotonic() < self._event_retry_at:
+            return
         while self._pending:
             queued, at_ms = self._pending[0]
             try:
@@ -694,12 +721,23 @@ class VisionService:
                     if isinstance(queued, CountEvent)
                     else self.store.record_stop(queued, at_ms)
                 )
-            except Exception:
+            except Exception as exc:
+                self._event_retry_at = time.monotonic() + EVENT_RETRY_S
+                away = isinstance(exc, OperationalError | OSError)  # busy, full or not there
+                self._event_tries += 0 if away else 1
+                if self._event_tries >= MAX_EVENT_TRIES:
+                    log.exception("an event cannot be stored and is given up: %r", queued)
+                    self._pending.popleft()
+                    self._event_tries = 0
+                    self._event_retry_at = 0.0
+                    self.events_lost += 1
+                    continue
                 log.exception(
                     "could not store an event; will retry (%d waiting)", len(self._pending)
                 )
                 return
             self._pending.popleft()
+            self._event_tries = 0
             self.events_recorded += 1
             if isinstance(queued, StopEvent):
                 self._ask_for_evidence(queued, stored_id, at_ms)
@@ -713,6 +751,13 @@ class VisionService:
                     queued.max_speed,
                     queued.observed_s,
                 )
+
+    def _finish_events(self) -> None:
+        """The service is stopping: what is still waiting to be stored is tried once more."""
+        self._event_retry_at = 0.0
+        self._write_events()
+        if self._pending:
+            log.error("stopping with %d event(s) that could not be stored", len(self._pending))
 
     # --- the camera's view ---------------------------------------------------------------------
 
@@ -731,6 +776,35 @@ class VisionService:
         if self._drift is not None:
             self._drift.close()
             self._drift = None
+
+    # --- deleting what is old ------------------------------------------------------------------
+
+    def _clean_up_if_due(self) -> None:
+        """Delete what is older than the owner wants it kept, when it is time to: trails and health
+        every few hours, evidence every ten minutes and whenever its settings change. At most one
+        thread does that at a time; what falls due meanwhile is done by the next."""
+        now = time.monotonic()
+        trails = now >= self._next_trail_cleanup
+        evidence = self._data_dir is not None and now >= self._next_evidence_cleanup
+        if not (trails or evidence) or (self._cleaner is not None and self._cleaner.is_alive()):
+            return
+
+        def work() -> None:
+            if trails:
+                self._clean_up_trails()
+            if evidence:
+                self._clean_up_evidence()
+
+        if self.config.clean_up_on_thread:
+            self._cleaner = threading.Thread(target=work, name="clean-up", daemon=True)
+            self._cleaner.start()
+        else:
+            work()
+
+    def _finish_clean_up(self) -> None:
+        """The service is stopping: let a deletion that is going on finish what it is at."""
+        if self._cleaner is not None:
+            self._cleaner.join(timeout=3.0)
 
     # --- evidence ---------------------------------------------------------------------------
 

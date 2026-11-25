@@ -109,6 +109,7 @@ def create_app(
             "uptime_s": state["uptime_s"],
             "frames": service.frames,
             "events_recorded": service.events_recorded,
+            "events_lost": service.events_lost,  # refused by the database: 0 when all is well
             "trails_recorded": service.trails_recorded,
             "evidence_written": service.evidence_written,
             "evidence_waiting": service.evidence_waiting,

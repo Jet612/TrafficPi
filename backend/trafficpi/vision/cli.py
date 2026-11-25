@@ -47,7 +47,7 @@ from trafficpi.vision.recorder import DetectionLogWriter
 from trafficpi.vision.replay import replay_log
 from trafficpi.vision.server import ServerThread
 from trafficpi.vision.server import create_app as create_server_app
-from trafficpi.vision.service import VisionService
+from trafficpi.vision.service import ServiceConfig, VisionService
 from trafficpi.vision.shutdown import StopRequest
 from trafficpi.vision.sources import (
     CameraSettings,
@@ -499,12 +499,13 @@ def cmd_run(args: argparse.Namespace) -> int:
         # Replayed or made-up traffic must not mix with the real counts.
         data_dir = data_dir / ("demo" if args.demo else "replay")
     store = open_store(data_dir)
+    config = ServiceConfig(clean_up_on_thread=True)  # the camera loop never waits for a deletion
     snapshot = None  # the live view serves its latest frame unless the camera can do better
     if args.demo:
         street = DemoStreet()
         detector: Detector = street
         model = "demo"
-        service = VisionService(street, street, store, data_dir=data_dir)
+        service = VisionService(street, street, store, data_dir=data_dir, config=config)
         log.warning(
             "DEMO: a made-up street instead of the camera; counts go to %s",
             data_dir / "trafficpi.db",
@@ -524,6 +525,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 detector,
                 store,
                 data_dir=data_dir,
+                config=config,
                 tracker_config=tracker_config_for(model),
                 timestamp_ms=lambda _frame: time.time_ns() // 1_000_000,  # the clip has no clock
             )
@@ -539,6 +541,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 detector,
                 store,
                 data_dir=data_dir,
+                config=config,
                 tracker_config=tracker_config_for(model),
             )
             snapshot = camera.capture_still
