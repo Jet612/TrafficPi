@@ -141,7 +141,7 @@ function SignInForm({ initialUsername }: { initialUsername: string }) {
       </div>
       <div className="min-h-6">
         {error && (
-          <p id={errorId} role="alert" className="mb-3 text-sm font-medium text-ink">
+          <p id={errorId} role="alert" className="mb-5 text-sm font-medium text-ink">
             <span className="mr-1.5 inline-block size-2 rounded-full bg-critical align-middle" aria-hidden="true" />
             {error.text}
           </p>

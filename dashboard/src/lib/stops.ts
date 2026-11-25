@@ -226,12 +226,26 @@ export function passText(stop: Pick<StopOut, "label" | "t" | "outcome">, sign: s
 /**
  * When a pass was, in its row: the clock, and beside it how long ago while that is under an hour ("14:05,
  * just now"), because ten passes in one minute would otherwise all say the same. Until the zone is known
- * only how long ago can be said, and for an older pass nothing.
+ * only how long ago can be said, and for an older pass nothing. `exact` gives the clock its seconds, for a row
+ * that would otherwise read as its neighbour does (`sharedTimes`).
  */
-export function rowTimeText(ms: number, zone: string | null, nowMs: number): string {
+export function rowTimeText(ms: number, zone: string | null, nowMs: number, exact = false): string {
   const recent = nowMs - ms < 3_600_000;
   if (zone === null) return recent ? momentText(ms, "UTC", nowMs) : "–"; // a recent moment names no clock time, so no zone is said
-  return recent ? `${timeText(ms, zone)}, ${momentText(ms, zone, nowMs)}` : momentText(ms, zone, nowMs);
+  const text = recent ? `${timeText(ms, zone)}, ${momentText(ms, zone, nowMs)}` : momentText(ms, zone, nowMs);
+  if (!exact) return text;
+  const seconds = fullTimeText(ms, zone).slice(-8);
+  return text.replace(seconds.slice(0, 5), seconds);
+}
+
+/** The passes whose time reads as another's in the list does: two in one minute are told apart by their seconds. */
+export function sharedTimes(rows: readonly StopOut[], zone: string | null, nowMs: number): ReadonlySet<number> {
+  const said = new Map<string, number[]>();
+  for (const row of rows) {
+    const text = rowTimeText(row.t, zone, nowMs);
+    said.set(text, [...(said.get(text) ?? []), row.id]);
+  }
+  return new Set([...said.values()].filter((ids) => ids.length > 1).flat());
 }
 
 /** The name of a stop sign: its own, or its place in the list; a sign that was deleted since is said to be. */

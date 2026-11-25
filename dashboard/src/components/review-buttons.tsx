@@ -9,7 +9,7 @@ const STATES = ["confirmed", "false_positive"] as const;
 const WORD: Record<ReviewState, string> = { confirmed: "Confirm", false_positive: "False alarm" };
 const ICON = { confirmed: Check, false_positive: X } as const;
 
-/** What the two buttons mean, in one line above a list of them (on a phone they are icons alone). */
+/** What the two buttons mean, in one line above a list of them. */
 export function ReviewKey({ className }: { className?: string }) {
   return (
     <p className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-2", className)} data-testid="review-key">
@@ -29,8 +29,7 @@ export function ReviewKey({ className }: { className?: string }) {
  * What a person makes of one pass at a stop sign: it was so (confirmed) or the program was wrong (a
  * false alarm). `what` says which pass this is, for the buttons' names.
  *
- * In a list (`compact`) an unreviewed pass has the two buttons (their words from `sm` up, icons on a
- * phone), and a reviewed one says what it was reviewed as, with an Undo; whichever was pressed, the
+ * In a list (`compact`) an unreviewed pass has the two buttons, and a reviewed one says what it was reviewed as, with an Undo; whichever was pressed, the
  * keyboard is then on what took its place. Alone (the window that opens a pass) pressing the one that
  * is set takes it back.
  */
@@ -92,10 +91,10 @@ export function ReviewButtons({
               aria-disabled={busy}
               aria-label={`${WORD[state]}: ${what}`}
               onClick={() => press(state)}
-              className="max-sm:size-9 max-sm:px-0 max-sm:pointer-coarse:size-10 sm:gap-1.5 sm:px-2.5"
+              className="gap-1.5 px-2.5"
             >
               <Icon className="size-4" aria-hidden="true" />
-              <span className="hidden sm:inline">{WORD[state]}</span>
+              {WORD[state]}
             </Button>
           );
         })}

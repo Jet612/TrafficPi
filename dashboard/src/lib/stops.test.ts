@@ -24,6 +24,7 @@ import {
   reviewProgress,
   reviewQuery,
   rowTimeText,
+  sharedTimes,
   signLabel,
   slowestText,
   summarySentence,
@@ -155,6 +156,17 @@ describe("when a pass was, in its row", () => {
   it("is the clock alone once that is what the moment is", () => {
     expect(rowTimeText(Date.UTC(2026, 9, 9, 8, 0), "UTC", now)).toBe("08:00");
     expect(rowTimeText(Date.UTC(2026, 9, 8, 22, 7), "UTC", now)).toBe("Yesterday, 22:07");
+  });
+
+  it("gives the seconds to rows that would read the same", () => {
+    const at = (id: number, seconds: number) => ({ id, t: Date.UTC(2026, 9, 9, 8, 0, seconds) }) as StopOut;
+    const rows = [at(3, 41), at(2, 5), { id: 1, t: Date.UTC(2026, 9, 9, 7, 59, 59) } as StopOut];
+    const twins = sharedTimes(rows, "UTC", now);
+    expect([...twins].sort()).toEqual([2, 3]);
+    expect(rows.map((row) => rowTimeText(row.t, "UTC", now, twins.has(row.id)))).toEqual(["08:00:41", "08:00:05", "07:59"]);
+    expect(rowTimeText(now - 20_000, "UTC", now, true)).toBe("14:05:10, just now");
+    expect(rowTimeText(Date.UTC(2026, 9, 8, 22, 7, 9), "UTC", now, true)).toBe("Yesterday, 22:07:09");
+    expect(sharedTimes([at(1, 5)], null, now).size).toBe(0);
   });
 
   it("names no clock time before the zone is known", () => {

@@ -43,6 +43,7 @@ import {
   reviewProgress,
   reviewQuery,
   rowTimeText,
+  sharedTimes,
   signLabel,
   summarySentence,
   toggleOutcome,
@@ -147,6 +148,7 @@ export function StopsCard() {
   const latest = useMemo(() => listedPasses(answer.rows, answer.askedAt, answers, keptHere, answer.limit), [answer, answers, keptHere]);
   const heldRows = held !== null && held.view === view && !stale ? held.rows : null;
   const { rows, fresh } = useMemo(() => holdOrder(heldRows, latest, answers), [heldRows, latest, answers]);
+  const twins = useMemo(() => sharedTimes(rows, zone, now), [rows, zone, now]);
   const more = answer.rows.length >= answer.limit || limit > answer.limit;
 
   const hold = () => {
@@ -428,6 +430,7 @@ export function StopsCard() {
                         sign={signLabel(profile.data?.profile ?? null, row.sign)}
                         showSign={signs.length > 1}
                         pictureSlot={anyPicture}
+                        exact={twins.has(row.id)}
                         busy={reviewing.has(row.id)}
                         onReview={(pressed) => void make(row, pressed)}
                         onOpen={() => {
@@ -509,7 +512,10 @@ function StopRow({
   busy,
   onReview,
   onOpen,
+  exact,
 }: {
+  /** The time with its seconds: another row in the list is of the same minute. */
+  exact: boolean;
   row: StopOut;
   zone: string | null;
   now: number;
@@ -553,7 +559,7 @@ function StopRow({
         {/* With room for one line, the time, the kind and the outcome are columns: a list is read down as much as across. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
           <time className="tabular-nums text-ink lg:w-36" dateTime={new Date(row.t).toISOString()} title={zone === null ? undefined : fullTimeText(row.t, zone)}>
-            {rowTimeText(row.t, zone, now)}
+            {rowTimeText(row.t, zone, now, exact)}
           </time>
           <span className="inline-flex items-center gap-1.5 text-ink lg:w-28">
             <ClassIcon name={kind} />
