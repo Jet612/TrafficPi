@@ -44,6 +44,40 @@ export class ApiError extends Error {
   }
 }
 
+/** A request that has not been answered by then is given up, so that a page never waits for ever. */
+export const TIMEOUT_MS = 20_000;
+/** For what takes long on the Pi: sending a test mail waits for the provider. */
+export const SLOW_TIMEOUT_MS = 60_000;
+
+/** What to tell about a request that failed, in a sentence; `fallback` for a failure that is not the server's. */
+export function failureText(error: unknown, fallback: string): string {
+  if (!(error instanceof ApiError)) return fallback;
+  return error.status === 401 ? "Your session ended. Sign in, then try again." : error.message;
+}
+
+let ended = false;
+const resumedListeners = new Set<() => void>();
+
+/** Whether the session is over and nobody has signed in again yet. Nothing is polled meanwhile. */
+export const sessionEnded = (): boolean => ended;
+
+export function markSessionEnded(): void {
+  ended = true;
+}
+
+/** Somebody is signed in again: what was waiting goes on. */
+export function markSessionResumed(): void {
+  if (!ended) return;
+  ended = false;
+  resumedListeners.forEach((listener) => listener());
+}
+
+/** Called when the session is good again after it had ended. Returns an unsubscribe. */
+export function onResumed(listener: () => void): () => void {
+  resumedListeners.add(listener);
+  return () => void resumedListeners.delete(listener);
+}
+
 const unauthorizedListeners = new Set<() => void>();
 
 /** Called when a data request is refused because the session ended. Returns an unsubscribe. */
@@ -75,7 +109,14 @@ async function request<T>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
+  timeoutMs = TIMEOUT_MS,
 ): Promise<T> {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  /** Whatever stopped the request: the caller's own abort is passed on, the rest is told as a failure. */
+  const broken = (error: unknown): unknown => {
+    if (signal?.aborted) return error;
+    return new ApiError(0, timeout.aborted ? "The server did not answer in time" : "Cannot reach the server");
+  };
   let response: Response;
   try {
     response = await fetch(path, {
@@ -84,11 +125,10 @@ async function request<T>(
       cache: "no-store",
       headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
+      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
     });
   } catch (error) {
-    if (signal?.aborted) throw error;
-    throw new ApiError(0, "Cannot reach the server");
+    throw broken(error);
   }
   if (response.status === 401 && !path.startsWith("/api/auth/")) {
     unauthorizedListeners.forEach((listener) => listener());
@@ -98,7 +138,11 @@ async function request<T>(
     throw new ApiError(response.status, await errorMessage(response), Number.isFinite(retryAfter) ? retryAfter : undefined);
   }
   if (response.status === 204) return undefined as T;
-  return (await response.json()) as T;
+  try {
+    return (await response.json()) as T;
+  } catch (error) {
+    throw broken(error); // the link broke, or the time ran out, in the middle of the answer
+  }
 }
 
 /** Which passes to list: those in `[fromMs, toMs)`, and of those only what else is named. */
@@ -160,7 +204,9 @@ export const api = {
   /** What a person made of a stop event; null takes it back. */
   reviewStop: (id: number, state: ReviewState | null) => request<StopOut>("PUT", `/api/stops/${id}/review`, { state }),
   profile: (signal?: AbortSignal) => request<ProfileOut>("GET", "/api/profile", undefined, signal),
-  saveProfile: (profile: Profile) => request<ProfileSaved>("PUT", "/api/profile", profile),
+  /** `baseVersion` is the version the profile was made from: a server that has another by now refuses (409) instead of losing it. */
+  saveProfile: (profile: Profile, baseVersion?: number) =>
+    request<ProfileSaved>("PUT", baseVersion === undefined ? "/api/profile" : `/api/profile?base_version=${baseVersion}`, profile),
   /** Whether a document (a file being imported) is a usable profile; nothing is saved. */
   checkProfile: (document: unknown) => request<ProfileCheck>("POST", "/api/profile/check", document),
   /**
@@ -185,12 +231,12 @@ export const api = {
   addMailRecipient: (address: string) => request<MailState>("POST", "/api/mail/recipients", { address }),
   removeMailRecipient: (id: number) => request<MailState>("DELETE", `/api/mail/recipients/${id}`),
   /** Send a test mail to one recipient now; says whether it got through, and why not if it did not. */
-  testMail: (id: number) => request<MailTestResult>("POST", `/api/mail/recipients/${id}/test`),
+  testMail: (id: number) => request<MailTestResult>("POST", `/api/mail/recipients/${id}/test`, undefined, undefined, SLOW_TIMEOUT_MS),
   /** The provider's key: write-only. It is sent once, kept on the Pi, and never given back. */
   setMailKey: (key: string) => request<MailState>("PUT", "/api/mail/key", { key }),
   removeMailKey: () => request<MailState>("DELETE", "/api/mail/key"),
   /** The mail as it would be made now, for the past 24 hours. Nothing is sent. */
-  mailPreview: (signal?: AbortSignal) => request<MailPreview>("GET", "/api/mail/preview", undefined, signal),
+  mailPreview: (signal?: AbortSignal) => request<MailPreview>("GET", "/api/mail/preview", undefined, signal, SLOW_TIMEOUT_MS),
   /** A local day ("2026-10-09"; today where the camera is, if none) by the hour: when trails began. */
   trailsDay: (day?: string, signal?: AbortSignal) =>
     request<TrailDay>("GET", day === undefined ? "/api/trails/day" : `/api/trails/day?day=${encodeURIComponent(day)}`, undefined, signal),

@@ -1,5 +1,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ApiError, api, errorMessage, onUnauthorized, referencePictureUrl, snapshotUrl } from "./api";
+import {
+  ApiError,
+  SLOW_TIMEOUT_MS,
+  TIMEOUT_MS,
+  api,
+  errorMessage,
+  failureText,
+  markSessionEnded,
+  markSessionResumed,
+  onResumed,
+  onUnauthorized,
+  referencePictureUrl,
+  sessionEnded,
+  snapshotUrl,
+} from "./api";
 import { emptyProfile } from "./profile";
 
 function respond(status: number, body?: unknown, headers: Record<string, string> = {}): Response {
@@ -195,6 +209,64 @@ describe("api", () => {
     controller.abort();
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new DOMException("aborted", "AbortError")));
     await expect(api.status(controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+  });
+
+  it("gives up on a server that does not answer, and says so", async () => {
+    const asked: number[] = [];
+    const timers: AbortController[] = [];
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      asked.push(ms);
+      const timer = new AbortController();
+      timers.push(timer);
+      return timer.signal;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(
+        (_path: string, init: RequestInit) =>
+          new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error))),
+      ),
+    );
+    const pending = api.today(new AbortController().signal).catch((e: unknown) => e);
+    timers[0]!.abort(new DOMException("timed out", "TimeoutError"));
+    expect(await pending).toMatchObject({ status: 0, message: "The server did not answer in time" });
+    const test = api.testMail(3).catch((e: unknown) => e);
+    timers[1]!.abort(new DOMException("timed out", "TimeoutError"));
+    await test;
+    expect(asked).toEqual([TIMEOUT_MS, SLOW_TIMEOUT_MS]);
+    vi.restoreAllMocks();
+  });
+
+  it("says which version a profile was made from, if it is told", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(respond(200, { version: 5, vision_notified: true })));
+    vi.stubGlobal("fetch", fetchMock);
+    await api.saveProfile(emptyProfile(), 4);
+    await api.saveProfile(emptyProfile());
+    expect(fetchMock.mock.calls.map((call) => call[0])).toEqual(["/api/profile?base_version=4", "/api/profile"]);
+  });
+});
+
+describe("the session's end", () => {
+  it("is remembered until somebody signs in, who wakes what was waiting once", () => {
+    const listener = vi.fn();
+    const off = onResumed(listener);
+    markSessionResumed(); // nothing had ended
+    expect(listener).not.toHaveBeenCalled();
+    markSessionEnded();
+    expect(sessionEnded()).toBe(true);
+    markSessionResumed();
+    expect(sessionEnded()).toBe(false);
+    expect(listener).toHaveBeenCalledTimes(1);
+    off();
+    markSessionEnded();
+    markSessionResumed();
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("is told in words of its own by a form that could not save", () => {
+    expect(failureText(new ApiError(401, "not logged in"), "x")).toMatch(/session ended/i);
+    expect(failureText(new ApiError(422, "lines[0] is missing"), "x")).toBe("lines[0] is missing");
+    expect(failureText(new Error("boom"), "Could not save.")).toBe("Could not save.");
   });
 });
 

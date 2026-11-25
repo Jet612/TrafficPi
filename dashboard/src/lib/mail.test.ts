@@ -6,6 +6,7 @@ import {
   lastMailLine,
   nextText,
   recipientResult,
+  scheduleProblems,
   sendSummary,
   statusLine,
   toScheduleDraft,
@@ -151,6 +152,21 @@ describe("the schedule form", () => {
 
 // 20:30 on the evening of the 9th in New York, half an hour after FRIDAY_8PM
 const NOW = FRIDAY_8PM + 30 * 60_000;
+
+describe("what is wrong with each field of the schedule", () => {
+  const draft = toScheduleDraft(saved);
+  it("is nothing for a schedule that can be saved", () => {
+    expect(scheduleProblems(draft)).toEqual({ time: null, senderName: null, senderAddress: null, linkUrl: null });
+  });
+  it("is said at the field it is about", () => {
+    expect(scheduleProblems({ ...draft, time: "8pm" }).time).toMatch(/HH:MM/);
+    expect(scheduleProblems({ ...draft, senderName: "a <b>" }).senderName).toMatch(/cannot hold/);
+    expect(scheduleProblems({ ...draft, senderAddress: "not an address" }).senderAddress).toMatch(/report@/);
+    expect(scheduleProblems({ ...draft, senderAddress: "" }).senderAddress).toMatch(/needed/);
+    expect(scheduleProblems({ ...draft, senderAddress: "", enabled: false }).senderAddress).toBeNull();
+    expect(scheduleProblems({ ...draft, linkUrl: "javascript:alert(1)" }).linkUrl).toMatch(/http/);
+  });
+});
 
 describe("what became of a recipient's last mail", () => {
   it("is nothing before anything was sent", () => {

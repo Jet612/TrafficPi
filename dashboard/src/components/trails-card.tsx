@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Download, Pause, Play } from "lucide-react";
 import { HourStrip } from "@/components/hour-strip";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { TrailPicture } from "@/components/trail-picture";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
@@ -12,7 +13,7 @@ import { InfoTip } from "@/components/ui/info-tip";
 import { Segmented } from "@/components/ui/segmented";
 import { ToggleChip } from "@/components/ui/toggle-chip";
 import { useStats } from "@/components/stats-provider";
-import { ApiError, api, referencePictureUrl, snapshotUrl } from "@/lib/api";
+import { api, referencePictureUrl, snapshotUrl } from "@/lib/api";
 import { classLabel } from "@/lib/classes";
 import { dayText, formatCount, yearIn } from "@/lib/format";
 import { useNow, usePersistentState, useRequest } from "@/lib/hooks";
@@ -32,6 +33,7 @@ import {
   kindTotals,
   kindsIn,
   nextHour,
+  pathsChanged,
   pathsOfKinds,
   pictureFileName,
   playlist,
@@ -51,7 +53,7 @@ import type { TrailDay } from "@/lib/types";
 
 /** How long each hour is shown while a day plays. */
 const STEP_MS = 1600;
-/** The newest day (and the paths of its hours) are fetched again this often. */
+/** The day is fetched again this often (the paths of its hours only when its number of trails has changed). */
 const REFRESH_MS = 60_000;
 /** A run of quick changes (dragging across the hours) makes one request for the paths. */
 const PATHS_DELAY_MS = 150;
@@ -80,15 +82,16 @@ export function TrailsCard() {
   const [pictureFailures, setPictureFailures] = useState(0);
   const [nonce] = useState(() => Date.now());
   const resume = useRef<HourSpan | null>(null);
-  const zone = useStats().today?.timezone ?? "UTC";
+  const zone = useStats().today?.timezone ?? null;
   const now = useNow(3_600_000);
-  /** The year it is, which a day in another year is told with; until the clock is known, the day's own. */
-  const thisYear = now === 0 ? null : yearIn(now, zone);
+  /** The year it is, which a day in another year is told with; until the clock and its zone are known, the day's own. */
+  const thisYear = now === 0 || zone === null ? null : yearIn(now, zone);
 
   // --- what there is to show ------------------------------------------------------------------
 
+  const dayKey = `day:${chosenDay ?? "latest"}`;
   const dayRequest = useRequest<TrailDay>(
-    `day:${chosenDay ?? "latest"}`,
+    dayKey,
     async (signal) => {
       const first = await api.trailsDay(chosenDay ?? undefined, signal);
       // With no day chosen, an empty today (just after midnight, say) shows the last day that has trails.
@@ -101,6 +104,8 @@ export function TrailsCard() {
   );
   const day = dayRequest.data;
   const dayLoading = dayRequest.loading;
+  /** The day asked for could not be loaded; what there is, is another day's and is not shown as this one's. */
+  const dayFailed = day !== null && dayRequest.error !== null && dayRequest.answeredKey !== dayKey;
   /** The day the picker shows: the one asked for, even while its answer is on the way. */
   const shownDay = chosenDay ?? day?.day ?? null;
 
@@ -113,13 +118,23 @@ export function TrailsCard() {
   const spanCount = span ? countIn(counts, span) : 0;
 
   const pathsKey = range && trailsInSpan > 0 && kinds.size > 0 ? `paths:${range.fromMs}:${range.toMs}` : null;
-  const newest = day !== null && day.day === day.last_day;
-  const pathsRequest = useRequest(
-    pathsKey,
-    (signal) => api.trails(range?.fromMs ?? 0, range?.toMs ?? 0, signal),
-    { refreshMs: newest ? REFRESH_MS : undefined, delayMs: PATHS_DELAY_MS },
-  );
-  const pathsData = pathsKey === null ? null : pathsRequest.data;
+  const pathsRequest = useRequest(pathsKey, (signal) => api.trails(range?.fromMs ?? 0, range?.toMs ?? 0, signal), { delayMs: PATHS_DELAY_MS });
+  /** The paths on hand are of the hours picked: another hour's are not drawn as these hours'. */
+  const pathsCurrent = pathsKey !== null && pathsRequest.answeredKey === pathsKey;
+  const pathsData = pathsCurrent ? pathsRequest.data : null;
+  const pathsFailed = pathsKey !== null && pathsRequest.error !== null && !pathsCurrent;
+
+  // A day's paths can be thousands, so they are fetched again only when there are more (or fewer) trails than when they were.
+  const { refresh: refreshPaths } = pathsRequest;
+  const fetched = useRef<{ key: string; total: number } | null>(null);
+  const total = day?.total ?? null;
+  useEffect(() => {
+    if (pathsKey === null || total === null) return;
+    const before = fetched.current;
+    fetched.current = { key: pathsKey, total };
+    if (pathsChanged(before, fetched.current)) refreshPaths();
+  }, [pathsKey, total, refreshPaths]);
+
   const visible = useMemo(() => (pathsData ? pathsOfKinds(pathsData.trails, kinds) : []), [pathsData, kinds]);
   // Paths are for seeing individual routes, and a few hundred is as many as can be told apart; the
   // heat map takes them all.
@@ -193,8 +208,9 @@ export function TrailsCard() {
   }
 
   // Playing: after a moment on an hour, the next one that has something; at the end, back to what was picked.
+  // The moment begins when the hour's paths are there.
   useEffect(() => {
-    if (!playing || !span) return;
+    if (!playing || !span || !pathsCurrent) return;
     const timer = setTimeout(() => {
       const next = nextHour(playlist(counts), span.from === span.to ? span.from : null);
       if (next === null) {
@@ -205,7 +221,7 @@ export function TrailsCard() {
       }
     }, STEP_MS);
     return () => clearTimeout(timer);
-  }, [playing, span, counts]);
+  }, [playing, span, counts, pathsCurrent]);
 
   async function savePicture() {
     if (!day || !span) return;
@@ -223,9 +239,7 @@ export function TrailsCard() {
 
   // --- words ---------------------------------------------------------------------------------------
 
-  // The number comes from the hours' own counts, which are known at once; the paths on screen may
-  // still be the last hours' while these are fetched, and must not give this headline their count.
-  const pathsCurrent = pathsKey !== null && pathsRequest.answeredKey === pathsKey;
+  // The number comes from the hours' own counts, which are known at once, before the paths are.
   const summary = countText(spanCount, pathsCurrent ? drawn.length : spanCount, kinds, formatCount);
   const headline = day && span ? `${summary} · ${dayTitle(day.day, thisYear ?? Number(day.day.slice(0, 4)))} · ${spanLabel(day, span)}` : "";
   const busiest = day ? busiestHourText(day, counts, kinds, formatCount) : null;
@@ -262,7 +276,7 @@ export function TrailsCard() {
               ]}
               onChange={(view) => setPrefs({ ...prefs, view })}
             />
-            <Button size="sm" variant="secondary" busy={saving} onClick={() => void savePicture()}>
+            <Button size="sm" variant="secondary" busy={saving} disabled={dayFailed || (pathsKey !== null && !pathsCurrent)} onClick={() => void savePicture()}>
               <Download className="size-4" aria-hidden="true" />
               Save picture
             </Button>
@@ -271,25 +285,21 @@ export function TrailsCard() {
       </CardHeader>
       <CardBody>
         {day === null ? (
-          <div className="grid h-[260px] place-items-center text-center text-sm text-ink-2">
-            {dayRequest.error !== null ? (
-              <div>
-                <p>Could not load the trails: {dayRequest.error instanceof ApiError ? dayRequest.error.message : "something went wrong"}.</p>
-                <Button className="mt-3" size="sm" onClick={dayRequest.refresh}>
-                  Try again
-                </Button>
-              </div>
-            ) : (
-              "Loading…"
-            )}
-          </div>
+          dayRequest.error !== null ? (
+            <LoadFailed what="The trails" retry={dayRequest.refresh} />
+          ) : (
+            // The room the toolbar, the row of hours and the picture will take. (The key keeps it from being made into the toolbar, which the browser would see jump.)
+            <div key="loading" role="status" aria-busy="true" className="pt-[37rem] sm:pt-60">
+              <div className="grid aspect-video animate-pulse place-items-center rounded-lg bg-sunken text-sm text-ink-2 motion-reduce:animate-none">Loading…</div>
+            </div>
+          )
         ) : day.first_day === null ? (
           <p className="max-w-2xl py-8 text-sm text-ink-2">
             No trails have been recorded yet. A trail is saved when a vehicle that moves has left the camera&rsquo;s picture, so they appear once traffic
             has passed. If this stays empty, check that trails are switched on under Setup.
           </p>
         ) : (
-          <div className="grid gap-3">
+          <div key="ready" className="grid gap-3">
             {/* One toolbar: which day, which kinds, what is drawn over the picture, and the play button. */}
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="flex flex-wrap items-center gap-2">
@@ -338,7 +348,13 @@ export function TrailsCard() {
               </div>
             </div>
 
-            {span && (
+            {dayFailed ? (
+              <LoadFailed what={`The trails of ${dayText(shownDay ?? "", thisYear ?? Number((shownDay ?? "").slice(0, 4)))}`} retry={dayRequest.refresh} />
+            ) : (
+              <StaleNote error={dayRequest.error} updatedAt={dayRequest.updatedAt} />
+            )}
+
+            {span && !dayFailed && (
               <div className="grid gap-1.5">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                   <p className="inline-flex items-center gap-1 text-sm font-medium text-ink">
@@ -368,7 +384,7 @@ export function TrailsCard() {
               </div>
             )}
 
-            <div aria-busy={dayLoading || pathsLoading} data-testid="trail-view">
+            <div aria-busy={dayLoading || pathsLoading} data-testid="trail-view" hidden={dayFailed}>
               <TrailPicture
                 pictureUrl={pictureUrl}
                 noPictureText={pictureLoading ? "Loading the picture…" : "The camera's picture is not available. The paths are drawn on a plain background."}
@@ -377,6 +393,14 @@ export function TrailsCard() {
                 description={description}
                 dimmed={dayLoading || pathsLoading}
               >
+                {pathsFailed && (
+                  <div role="alert" className="absolute inset-x-3 bottom-3 mx-auto flex w-fit max-w-full flex-wrap items-center gap-3 rounded-md bg-black/75 px-3 py-1.5 text-sm text-white">
+                    The paths could not be loaded.
+                    <Button size="sm" onClick={pathsRequest.refresh}>
+                      Try again
+                    </Button>
+                  </div>
+                )}
                 {emptyMessage && (
                   <p
                     role="status"
@@ -386,6 +410,11 @@ export function TrailsCard() {
                   </p>
                 )}
               </TrailPicture>
+              {pathsCurrent && pathsRequest.error !== null && (
+                <p className="mt-2">
+                  <StaleNote error={pathsRequest.error} updatedAt={pathsRequest.updatedAt} />
+                </p>
+              )}
               {prefs.view === "heat" && <HeatLegend />}
               {saveError && (
                 <p role="alert" className="mt-2 text-sm text-critical">

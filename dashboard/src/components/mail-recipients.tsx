@@ -1,10 +1,12 @@
 "use client";
 
 import { useId, useState } from "react";
+import { ConfirmButton } from "@/components/confirm-button";
+import { FieldProblem, describedBy } from "@/components/field-problem";
 import { Button } from "@/components/ui/button";
 import { Input, Label } from "@/components/ui/input";
 import { StatusBadge } from "@/components/ui/status";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
 import { useNow } from "@/lib/hooks";
 import { recipientResult } from "@/lib/mail";
 import type { MailState } from "@/lib/types";
@@ -21,6 +23,7 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
   const [rowError, setRowError] = useState<string | null>(null);
   const addressId = useId();
   const addressHelpId = useId();
+  const addressProblemId = useId();
   const now = useNow(60_000);
   const full = state.recipients.length >= state.max_recipients;
 
@@ -30,9 +33,9 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
     setAddError(null);
     try {
       apply(await api.addMailRecipient(address));
-      setAddress("");
+      setAddress((current) => (current === address ? "" : current)); // what was typed meanwhile stays
     } catch (error) {
-      setAddError(error instanceof ApiError ? error.message : "Could not add it.");
+      setAddError(failureText(error, "Could not add it."));
     } finally {
       setAdding(false);
     }
@@ -51,7 +54,7 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
       );
       apply(await api.mail()); // the result is kept with the address; show it
     } catch (error) {
-      setRowError(error instanceof ApiError ? error.message : "Could not send the test.");
+      setRowError(failureText(error, "Could not send the test."));
     } finally {
       setTesting(null);
     }
@@ -62,7 +65,7 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
     try {
       apply(await api.removeMailRecipient(id));
     } catch (error) {
-      setRowError(error instanceof ApiError ? error.message : "Could not remove it.");
+      setRowError(failureText(error, "Could not remove it."));
     }
   }
 
@@ -91,9 +94,16 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
                     >
                       Send a test
                     </Button>
-                    <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${recipient.address}`} onClick={() => void remove(recipient.id)}>
+                    <ConfirmButton
+                      size="sm"
+                      variant="ghost"
+                      aria-label={`Remove ${recipient.address}`}
+                      question="Press again to remove"
+                      questionLabel={`Press again to remove ${recipient.address}`}
+                      onConfirm={() => void remove(recipient.id)}
+                    >
                       Remove
-                    </Button>
+                    </ConfirmButton>
                   </span>
                 </div>
                 {/* A mail that went is one quiet line; one that did not is a badge, which is what to look for. */}
@@ -146,21 +156,21 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
             autoComplete="off"
             spellCheck={false}
             disabled={full}
-            aria-describedby={addressHelpId}
+            aria-invalid={addError !== null}
+            aria-describedby={describedBy(addressHelpId, addressProblemId, addError)}
             className="max-w-xs"
           />
           <Button type="submit" busy={adding} disabled={full || adding || address.trim() === ""}>
             Add
           </Button>
         </div>
+        {/* Under the box it is about, and told at once. */}
+        <div role="alert">
+          <FieldProblem id={addressProblemId}>{addError}</FieldProblem>
+        </div>
         <p className="mt-1.5 text-sm text-ink-2">
-          {state.recipients.length} of {state.max_recipients}.{full ? " The list is full: remove an address to add another." : ""}
+          {state.recipients.length} of {state.max_recipients} addresses.{full ? " The list is full: remove an address to add another." : ""}
         </p>
-        {addError && (
-          <p role="alert" className="mt-1.5 text-sm text-critical">
-            {addError}
-          </p>
-        )}
       </form>
     </section>
   );

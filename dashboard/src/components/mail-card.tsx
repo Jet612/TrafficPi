@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { DayButtons } from "@/components/day-buttons";
+import { FieldProblem, describedBy } from "@/components/field-problem";
 import { MailKey } from "@/components/mail-key";
 import { MailPreview } from "@/components/mail-preview";
 import { MailRecipients } from "@/components/mail-recipients";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { Disclosure } from "@/components/ui/disclosure";
@@ -15,7 +17,8 @@ import { StatusBadge } from "@/components/ui/status";
 import { Switch } from "@/components/ui/switch";
 import { TimeField } from "@/components/ui/time-field";
 import { useUnsavedWarning } from "@/components/unsaved";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
+import { editsLeft } from "@/lib/draft";
 import {
   MAX_LINK,
   MAX_NAME,
@@ -23,12 +26,13 @@ import {
   fromScheduleDraft,
   nextText,
   isScheduleChanged,
+  scheduleProblems,
   sendSummary,
   statusLine,
   toScheduleDraft,
   type ScheduleDraft,
 } from "@/lib/mail";
-import { useNow } from "@/lib/hooks";
+import { useNow, useServerState } from "@/lib/hooks";
 import type { MailState } from "@/lib/types";
 
 const REFRESH_MS = 20_000;
@@ -37,37 +41,7 @@ type Outcome = { kind: "ok" | "error"; text: string } | null;
 
 /** The daily email: when it goes, to whom, the provider's key, a preview and how the latest ones went. */
 export function MailCard() {
-  const [state, setState] = useState<MailState | null>(null);
-  const [loadFailed, setLoadFailed] = useState(false);
-  // An answer to something the owner did is newer than a refresh that was already on its way.
-  const epoch = useRef(0);
-  const apply = useCallback((next: MailState) => {
-    epoch.current += 1;
-    setState(next);
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const load = () => {
-      const started = epoch.current;
-      api.mail(controller.signal).then(
-        (next) => {
-          if (epoch.current === started) setState(next);
-        },
-        (error: unknown) => {
-          if (controller.signal.aborted) return;
-          console.error("could not load the daily email's state", error);
-          setLoadFailed(true);
-        },
-      );
-    };
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
-  }, []);
+  const { data: state, error, updatedAt, refresh, apply } = useServerState<MailState>((signal) => api.mail(signal), REFRESH_MS);
 
   const now = useNow(60_000);
   const status = state ? statusLine(state, now) : null;
@@ -78,11 +52,16 @@ export function MailCard() {
           <CardTitle>Daily email</CardTitle>
           <CardSubtitle>A short report of the numbers, by email, at the time you choose.</CardSubtitle>
         </div>
-        {status && <StatusBadge level={status.level}>{status.short}</StatusBadge>}
+        <div className="flex flex-wrap items-center gap-2">
+          <StaleNote error={error} updatedAt={updatedAt} />
+          {status && <StatusBadge level={status.level}>{status.short}</StatusBadge>}
+        </div>
       </CardHeader>
       <CardBody>
-        {state === null ? (
-          <p className="text-sm text-ink-2">{loadFailed ? "The daily email's settings could not be loaded." : "Loading…"}</p>
+        {state === null && error !== null ? (
+          <LoadFailed what="The daily email's settings" retry={refresh} />
+        ) : state === null ? (
+          <p className="text-sm text-ink-2">Loading…</p>
         ) : (
           <div className="grid gap-6">
             <HowItWorks>
@@ -131,11 +110,14 @@ function ScheduleForm({ state, apply }: { state: MailState; apply: (next: MailSt
   const addressHelpId = useId();
   const linkId = useId();
   const linkHelpId = useId();
+  const problemId = useId();
 
   // What is saved, with what has been typed over it: a refresh of the saved state never undoes an edit.
   const draft: ScheduleDraft = { ...toScheduleDraft(state.schedule), ...edits };
   const checked = fromScheduleDraft(draft);
   const problem = checked.ok ? null : checked.problem;
+  const wrong = scheduleProblems(draft);
+  const idOf = (field: keyof typeof wrong) => `${problemId}-${field}`;
   const dirty = isScheduleChanged(draft, state.schedule);
   useUnsavedWarning(dirty);
 
@@ -146,14 +128,15 @@ function ScheduleForm({ state, apply }: { state: MailState; apply: (next: MailSt
 
   async function save() {
     if (!checked.ok) return;
+    const sent = edits;
     setBusy(true);
     setOutcome(null);
     try {
       apply(await api.saveMailSchedule(checked.schedule));
-      setEdits({});
+      setEdits((current) => editsLeft<ScheduleDraft>(current, sent)); // what was changed while it was on its way stays
       setOutcome({ kind: "ok", text: "Saved." });
     } catch (error) {
-      setOutcome({ kind: "error", text: error instanceof ApiError ? error.message : "Could not save." });
+      setOutcome({ kind: "error", text: failureText(error, "Could not save.") });
     } finally {
       setBusy(false);
     }
@@ -179,7 +162,14 @@ function ScheduleForm({ state, apply }: { state: MailState; apply: (next: MailSt
         >
           Send it at
         </Label>
-        <TimeField id={timeId} value={draft.time} onChange={(time) => change({ time })} aria-describedby={timeHelpId} />
+        <TimeField
+          id={timeId}
+          value={draft.time}
+          onChange={(time) => change({ time })}
+          aria-invalid={wrong.time !== null}
+          aria-describedby={describedBy(timeHelpId, idOf("time"), wrong.time)}
+        />
+        <FieldProblem id={idOf("time")}>{wrong.time}</FieldProblem>
         {draft.enabled && next !== "" && <p className="mt-1.5 text-sm text-ink-2">{next}</p>}
       </div>
       <OptionGroup
@@ -203,8 +193,11 @@ function ScheduleForm({ state, apply }: { state: MailState; apply: (next: MailSt
           onChange={(event) => change({ senderName: event.target.value })}
           maxLength={MAX_NAME + 20}
           autoComplete="off"
+          aria-invalid={wrong.senderName !== null}
+          aria-describedby={describedBy(null, idOf("senderName"), wrong.senderName)}
           className="max-w-sm"
         />
+        <FieldProblem id={idOf("senderName")}>{wrong.senderName}</FieldProblem>
       </div>
       <div>
         <Label htmlFor={addressId} hintId={addressHelpId} hint="An address on the domain you verified with Resend. Mail from any other address is refused.">
@@ -218,9 +211,11 @@ function ScheduleForm({ state, apply }: { state: MailState; apply: (next: MailSt
           placeholder="report@mail.example.com"
           autoComplete="off"
           spellCheck={false}
-          aria-describedby={addressHelpId}
+          aria-invalid={wrong.senderAddress !== null}
+          aria-describedby={describedBy(addressHelpId, idOf("senderAddress"), wrong.senderAddress)}
           className="max-w-sm"
         />
+        <FieldProblem id={idOf("senderAddress")}>{wrong.senderAddress}</FieldProblem>
       </div>
       <div>
         <Label
@@ -243,9 +238,11 @@ function ScheduleForm({ state, apply }: { state: MailState; apply: (next: MailSt
           placeholder="https://traffic.example.com"
           autoComplete="off"
           spellCheck={false}
-          aria-describedby={linkHelpId}
+          aria-invalid={wrong.linkUrl !== null}
+          aria-describedby={describedBy(linkHelpId, idOf("linkUrl"), wrong.linkUrl)}
           className="max-w-sm"
         />
+        <FieldProblem id={idOf("linkUrl")}>{wrong.linkUrl}</FieldProblem>
       </div>
       </Disclosure>
       <div className="flex flex-wrap items-center gap-3">

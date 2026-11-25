@@ -32,11 +32,14 @@ export interface LiveClientOptions {
   onRefused?: () => void;
   /** A socket that says nothing for this long is dropped and opened again. */
   silenceMs?: number;
+  /** A socket that has not opened after this long is dropped and tried again. */
+  connectMs?: number;
   retryDelaysMs?: number[];
 }
 
 /** The vision service sends at least one message a second, so five seconds of silence is a dead link. */
 const DEFAULT_SILENCE_MS = 5000;
+const DEFAULT_CONNECT_MS = 10_000;
 const DEFAULT_RETRY_DELAYS_MS = [1000, 2000, 4000, 5000];
 const POLICY_VIOLATION = 1008;
 
@@ -90,6 +93,13 @@ export class LiveClient {
     }
   }
 
+  /** Try again now instead of at the end of the wait (somebody has just signed in, say). A link that is up is left alone. */
+  reconnect(): void {
+    if (!this.started || this.paused || this.snapshot.connection === "open") return;
+    this.attempts = 0;
+    this.connect();
+  }
+
   private update(change: Partial<LiveSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...change };
     this.listeners.forEach((listener) => listener());
@@ -119,6 +129,8 @@ export class LiveClient {
       return;
     }
     this.socket = socket;
+    // A connection can hang before it opens, too (a router that drops packets says nothing).
+    this.armWatchdog(this.options.connectMs ?? DEFAULT_CONNECT_MS);
     socket.onopen = () => {
       this.attempts = 0;
       this.update({ connection: "open" });
@@ -142,13 +154,13 @@ export class LiveClient {
     };
   }
 
-  private armWatchdog(): void {
+  private armWatchdog(ms = this.options.silenceMs ?? DEFAULT_SILENCE_MS): void {
     if (this.watchdog !== null) clearTimeout(this.watchdog);
     this.watchdog = setTimeout(() => {
       this.watchdog = null;
       this.teardown();
       this.scheduleRetry();
-    }, this.options.silenceMs ?? DEFAULT_SILENCE_MS);
+    }, ms);
   }
 
   private scheduleRetry(): void {

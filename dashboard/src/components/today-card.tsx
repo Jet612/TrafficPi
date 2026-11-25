@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { ClassSplit } from "@/components/class-split";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { METRIC_SIZE } from "@/components/ui/stat";
@@ -10,7 +11,7 @@ import type { TodaySummary } from "@/lib/types";
 
 /** How many vehicles have been counted today, and of what kinds. */
 export function TodayCard() {
-  const { today, loaded, failed } = useStats();
+  const { today, loaded, failed, todayError, todayAt, refresh } = useStats();
   return (
     <Card className="flex flex-col">
       <CardHeader>
@@ -18,10 +19,11 @@ export function TodayCard() {
           <CardTitle>Counted today</CardTitle>
           <CardSubtitle>Crossed a counting line since midnight.</CardSubtitle>
         </div>
+        <StaleNote error={todayError} updatedAt={todayAt} />
       </CardHeader>
       <CardBody className="flex flex-1 flex-col gap-6">
         {!loaded && <p className="text-sm text-ink-2">Loading&hellip;</p>}
-        {failed && <p className="text-sm text-ink">Today&rsquo;s numbers could not be loaded. Trying again.</p>}
+        {failed && <LoadFailed what="Today’s numbers" retry={refresh} />}
         {today && <TodayBody today={today} />}
       </CardBody>
     </Card>

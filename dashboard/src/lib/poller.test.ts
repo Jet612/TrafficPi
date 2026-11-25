@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Poller } from "./poller";
+import { Poller, SingleFlight } from "./poller";
 
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
@@ -103,5 +103,86 @@ describe("Poller", () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(fetcher).toHaveBeenCalledTimes(3);
     poller.stop();
+  });
+
+  it("lets a slow request finish when a refresh is asked for, and then runs once more", async () => {
+    const releases: ((value: number) => void)[] = [];
+    const { poller, fetcher, onData } = setup({ fetcher: () => new Promise<number>((resolve) => releases.push(resolve)) });
+    poller.start();
+    await vi.advanceTimersByTimeAsync(300);
+    poller.refresh();
+    poller.refresh(); // two askings while it runs are one more run
+    await vi.advanceTimersByTimeAsync(300);
+    expect(fetcher).toHaveBeenCalledTimes(1); // not aborted and asked again
+    releases[0]!(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onData).toHaveBeenLastCalledWith(1);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    releases[1]!(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onData).toHaveBeenLastCalledWith(2);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1000); // and the schedule goes on
+    expect(fetcher).toHaveBeenCalledTimes(3);
+    poller.stop();
+  });
+
+  it("gets an answer through even when it is asked for faster than the link answers", async () => {
+    const { poller, onData } = setup({ fetcher: () => new Promise<number>((resolve) => setTimeout(() => resolve(9), 700)) });
+    poller.start();
+    for (let i = 0; i < 10; i += 1) {
+      await vi.advanceTimersByTimeAsync(400);
+      poller.refresh();
+    }
+    expect(onData.mock.calls.length).toBeGreaterThanOrEqual(4);
+    poller.stop();
+  });
+});
+
+describe("SingleFlight", () => {
+  it("drops the answer of a request it was told to stop, and can be asked again", async () => {
+    const releases: ((value: number) => void)[] = [];
+    const signals: AbortSignal[] = [];
+    const onData = vi.fn();
+    const flight = new SingleFlight<number>({
+      fetcher: (signal) => {
+        signals.push(signal);
+        return new Promise<number>((resolve) => releases.push(resolve));
+      },
+      onData,
+      onError: vi.fn(),
+    });
+    flight.ask();
+    expect(flight.busy).toBe(true);
+    flight.stop();
+    expect(signals[0]!.aborted).toBe(true);
+    expect(flight.busy).toBe(false);
+    flight.ask();
+    releases[0]!(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onData).not.toHaveBeenCalled();
+    releases[1]!(2);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onData.mock.calls).toEqual([[2]]);
+  });
+
+  it("runs again after a failure too, if it was asked to meanwhile", async () => {
+    let calls = 0;
+    const onError = vi.fn();
+    const onData = vi.fn();
+    const flight = new SingleFlight<number>({
+      fetcher: async () => {
+        calls += 1;
+        if (calls === 1) throw new Error("down");
+        return calls;
+      },
+      onData,
+      onError,
+    });
+    flight.ask();
+    flight.ask();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onData.mock.calls).toEqual([[2]]);
   });
 });

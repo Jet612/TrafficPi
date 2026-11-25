@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Segmented } from "@/components/ui/segmented";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
 import type { MailPreview as Preview } from "@/lib/types";
 
 type View = "mail" | "text";
@@ -25,7 +25,7 @@ export function MailPreview() {
     try {
       setPreview(await api.mailPreview());
     } catch (failure) {
-      setError(failure instanceof ApiError ? failure.message : "Could not make the preview.");
+      setError(failureText(failure, "Could not make the preview."));
     } finally {
       setBusy(false);
     }

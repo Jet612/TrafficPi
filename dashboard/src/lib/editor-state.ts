@@ -25,6 +25,8 @@ export interface EditorState {
 export type EditorAction =
   /** A fresh start (the profile was loaded or saved): nothing to undo. */
   | { type: "load"; profile: Profile }
+  /** `sent` was saved, and the server keeps it as `profile`: a fresh start, unless it was changed while the save was on its way. */
+  | { type: "saved"; sent: Profile; profile: Profile }
   /** One undoable step, such as a button press or an import. */
   | { type: "change"; profile: Profile }
   /** Part of a longer gesture: shown at once, undone together with the rest of it. */
@@ -72,6 +74,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
         ...initialEditorState(action.profile),
         selection: exists(action.profile, state.selection) ? state.selection : null,
       };
+
+    case "saved":
+      return sameProfile(state.present, action.sent) ? editorReducer(state, { type: "load", profile: action.profile }) : state;
 
     case "change": {
       const base = settled(state);

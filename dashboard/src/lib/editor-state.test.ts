@@ -139,3 +139,21 @@ describe("selection", () => {
     expect(elsewhere.selection).toBeNull();
   });
 });
+
+describe("saved", () => {
+  it("is a fresh start on what the server keeps, if the draft is still the one that was sent", () => {
+    const sent = moved(0.3);
+    const tidied = moved(0.35);
+    const state = run(initialEditorState(start), { type: "change", profile: sent }, { type: "saved", sent, profile: tidied });
+    expect(state.present).toEqual(tidied);
+    expect(canUndo(state)).toBe(false);
+  });
+
+  it("leaves a draft that was changed while the save was on its way, with its steps to undo", () => {
+    const sent = moved(0.3);
+    const before = run(initialEditorState(start), { type: "change", profile: sent }, { type: "change", profile: moved(0.4) });
+    const after = run(before, { type: "saved", sent, profile: moved(0.35) });
+    expect(after).toBe(before);
+    expect(run(after, { type: "undo" }).present).toEqual(sent);
+  });
+});

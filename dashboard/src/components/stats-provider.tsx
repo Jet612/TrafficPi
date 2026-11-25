@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useMemo, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from "react";
 import { useLiveSelector } from "@/components/live-provider";
 import { api } from "@/lib/api";
 import { usePoll } from "@/lib/hooks";
@@ -11,7 +11,15 @@ interface Stats {
   events: EventOut[] | null;
   /** True once today's summary has been fetched, with an answer or an error. */
   loaded: boolean;
+  /** Today's summary could not be fetched, and there is none to show. */
   failed: boolean;
+  /** The latest failure of each, until it can be fetched again, and when what is shown was fetched. */
+  todayError: unknown;
+  todayAt: number | null;
+  eventsError: unknown;
+  eventsAt: number | null;
+  /** Fetch both again now. */
+  refresh: () => void;
 }
 
 const StatsContext = createContext<Stats | null>(null);
@@ -49,14 +57,26 @@ export function StatsProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [newest]);
 
+  const { refresh: refreshToday } = today;
+  const { refresh: refreshEvents } = events;
+  const refresh = useCallback(() => {
+    refreshToday();
+    refreshEvents();
+  }, [refreshToday, refreshEvents]);
+
   const value = useMemo<Stats>(
     () => ({
       today: today.data,
       events: events.data,
       loaded: today.loaded,
       failed: today.error !== null && today.data === null,
+      todayError: today.error,
+      todayAt: today.updatedAt,
+      eventsError: events.error,
+      eventsAt: events.updatedAt,
+      refresh,
     }),
-    [today.data, today.loaded, today.error, events.data],
+    [today.data, today.loaded, today.error, today.updatedAt, events.data, events.error, events.updatedAt, refresh],
   );
   return <StatsContext.Provider value={value}>{children}</StatsContext.Provider>;
 }

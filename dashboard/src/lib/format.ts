@@ -18,29 +18,33 @@ export function formatDuration(totalSeconds: number): string {
   return `${seconds} s`;
 }
 
+/** Making a formatter is slow (a chart of a day asks for one about 1,900 times), so there is one for each zone and way of writing. */
+const formatters = new Map<string, Intl.DateTimeFormat>();
+
+function formatterFor(locale: string, timeZone: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const zone = safeZone(timeZone);
+  const key = `${locale}|${zone}|${JSON.stringify(options)}`;
+  let formatter = formatters.get(key);
+  if (formatter === undefined) {
+    formatter = new Intl.DateTimeFormat(locale, { ...options, timeZone: zone });
+    formatters.set(key, formatter);
+  }
+  return formatter;
+}
+
+const CLOCK: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" };
+
 /** The clock time of an instant in a time zone, 24-hour: "14:05:09". */
 export function formatClock(ms: number, timeZone: string): string {
-  return new Intl.DateTimeFormat("en-GB", {
-    timeZone: safeZone(timeZone),
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(ms));
+  return formatterFor("en-GB", timeZone, CLOCK).format(new Date(ms));
 }
+
+const DATE_TIME: Intl.DateTimeFormatOptions = { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
 
 /** The date and time of an instant in a time zone, 24-hour and unambiguous: "2026-10-09 00:16". */
 export function formatDateTime(ms: number, timeZone: string): string {
   const parts = Object.fromEntries(
-    new Intl.DateTimeFormat("en-GB", {
-      timeZone: safeZone(timeZone),
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-      hourCycle: "h23",
-    })
+    formatterFor("en-GB", timeZone, DATE_TIME)
       .formatToParts(new Date(ms))
       .map((part) => [part.type, part.value]),
   );
@@ -120,7 +124,7 @@ export function fullTimeText(ms: number, timeZone: string): string {
 export function momentText(ms: number, timeZone: string, nowMs: number): string {
   const age = nowMs - ms;
   if (age < 60_000) return "just now";
-  if (age < 3_600_000) return `${Math.round(age / 60_000)} min ago`;
+  if (age < 3_600_000) return `${Math.floor(age / 60_000)} min ago`;
   const date = localDate(ms, timeZone);
   const today = localDate(nowMs, timeZone);
   const clock = timeText(ms, timeZone);
@@ -136,7 +140,7 @@ export function momentText(ms: number, timeZone: string, nowMs: number): string 
 export function atText(ms: number, timeZone: string, nowMs: number): string {
   const age = nowMs - ms;
   if (age < 60_000) return "just now";
-  if (age < 3_600_000) return `${Math.round(age / 60_000)} min ago`;
+  if (age < 3_600_000) return `${Math.floor(age / 60_000)} min ago`;
   const date = localDate(ms, timeZone);
   const today = localDate(nowMs, timeZone);
   const clock = timeText(ms, timeZone);
@@ -164,7 +168,7 @@ export function zoneChip(timeZone: string, nowMs: number): string {
   const zone = safeZone(timeZone);
   if (zone === "UTC") return "UTC";
   const name = (style: "shortGeneric" | "short") =>
-    new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: style }).formatToParts(new Date(nowMs)).find((part) => part.type === "timeZoneName")?.value ?? "";
+    formatterFor("en-US", zone, { timeZoneName: style }).formatToParts(new Date(nowMs)).find((part) => part.type === "timeZoneName")?.value ?? "";
   const generic = name("shortGeneric");
   return /^[A-Z]{2,5}$/.test(generic) ? generic : name("short") || zone;
 }
@@ -174,13 +178,11 @@ export function zoneName(timeZone: string): string {
   return timeZone.replaceAll("_", " ");
 }
 
+const HOUR: Intl.DateTimeFormatOptions = { hour: "2-digit", hourCycle: "h23" };
+
 /** The local hour (0-23) of an instant in a time zone. */
 export function localHour(ms: number, timeZone: string): number {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: safeZone(timeZone),
-    hour: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(ms));
+  const parts = formatterFor("en-GB", timeZone, HOUR).format(new Date(ms));
   return Number.parseInt(parts, 10);
 }
 
@@ -216,21 +218,33 @@ export function formatTemperature(celsius: number): string {
   return `${celsius.toFixed(0)} °C`;
 }
 
+const safeZones = new Map<string, string>();
+
 /** An invalid or unknown zone name falls back to UTC, as the server does. */
 function safeZone(timeZone: string): string {
-  try {
-    new Intl.DateTimeFormat("en-GB", { timeZone });
-    return timeZone;
-  } catch {
-    return "UTC";
+  let safe = safeZones.get(timeZone);
+  if (safe === undefined) {
+    try {
+      new Intl.DateTimeFormat("en-GB", { timeZone });
+      safe = timeZone;
+    } catch {
+      safe = "UTC";
+    }
+    safeZones.set(timeZone, safe);
   }
+  return safe;
+}
+
+/** "Not updating since 14:05": since when a card shows the last that could be fetched. Without the time while the zone is not known. */
+export function staleText(sinceMs: number, timeZone: string | null): string {
+  return timeZone === null ? "Not updating" : `Not updating since ${timeText(sinceMs, timeZone)}`;
 }
 
 /** How a time-zone-aware "x ago" reads; coarse on purpose: "just now", "3 min ago", "2 h ago". */
 export function formatAgo(thenMs: number, nowMs: number): string {
-  const seconds = Math.max(0, Math.round((nowMs - thenMs) / 1000));
+  const seconds = Math.max(0, Math.floor((nowMs - thenMs) / 1000));
   if (seconds < 10) return "just now";
   if (seconds < 60) return `${seconds} s ago`;
-  if (seconds < 3600) return `${Math.round(seconds / 60)} min ago`;
-  return `${Math.round(seconds / 3600)} h ago`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min ago`;
+  return `${Math.floor(seconds / 3600)} h ago`;
 }

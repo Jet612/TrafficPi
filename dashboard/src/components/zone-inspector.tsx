@@ -11,7 +11,6 @@ import { lengthText, type LengthUnit } from "@/lib/calibration";
 import { classLabel } from "@/lib/classes";
 import {
   canAddCorner,
-  deleteElement,
   flipLine,
   flipStop,
   renameElement,
@@ -53,6 +52,8 @@ export interface ZoneInspectorProps {
   onSettle: () => void;
   /** One undoable change. */
   onChange: (profile: Profile) => void;
+  /** Take an element away (the editor says so, and takes care of the focus). */
+  onDelete: (ref: ElementRef) => void;
   /** What the server makes of the speed calibration, and how its lengths are shown. */
   calibration: CalibrationView;
 }
@@ -75,7 +76,7 @@ function summary(element: Element, unit: LengthUnit): string {
 }
 
 /** The list of all that is drawn, and the settings of what is selected. */
-export function ZoneInspector({ profile, selection, problems, onSelect, onLive, onSettle, onChange, calibration }: ZoneInspectorProps) {
+export function ZoneInspector({ profile, selection, problems, onSelect, onLive, onSettle, onChange, onDelete, calibration }: ZoneInspectorProps) {
   const all = elements(profile);
   const selected = selection ? findElement(profile, selection) : undefined;
   const problemsOf = (ref: ElementRef) => problems.filter((problem) => sameRef(problem.ref, ref));
@@ -83,9 +84,14 @@ export function ZoneInspector({ profile, selection, problems, onSelect, onLive, 
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {all.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-baseline p-3 text-sm text-ink-2">
-          Nothing is drawn yet. Add a counting line across the road to start counting vehicles, or a stop sign to see whether they stop.
-        </p>
+        <div className="rounded-lg border border-dashed border-baseline p-3 text-sm text-ink-2">
+          <p className="font-medium text-ink">Nothing is drawn yet.</p>
+          <ol className="mt-1 grid list-inside list-decimal gap-0.5">
+            <li>Add a line.</li>
+            <li>Drag it across the road.</li>
+            <li>Save.</li>
+          </ol>
+        </div>
       ) : (
         <ul aria-label="Lines and zones" className="flex flex-col gap-1.5">
           {all.map((element) => {
@@ -139,7 +145,7 @@ export function ZoneInspector({ profile, selection, problems, onSelect, onLive, 
           onChange={onChange}
           onSelect={onSelect}
           view={calibration}
-          onDeleted={() => onSelect(null)}
+          onDelete={onDelete}
         />
       )}
     </div>
@@ -160,7 +166,7 @@ function Selected({
   onChange,
   onSelect,
   view,
-  onDeleted,
+  onDelete,
 }: {
   profile: Profile;
   element: Element;
@@ -169,7 +175,7 @@ function Selected({
   onChange: (profile: Profile) => void;
   onSelect: (ref: ElementRef | null) => void;
   view: CalibrationView;
-  onDeleted: () => void;
+  onDelete: (ref: ElementRef) => void;
 }) {
   const nameId = useId();
   const ref = refOf(element);
@@ -267,13 +273,7 @@ function Selected({
       )}
 
       <div className="mt-3 border-t border-edge pt-3">
-        <Button
-          size="sm"
-          onClick={() => {
-            onChange(deleteElement(profile, ref));
-            onDeleted();
-          }}
-        >
+        <Button size="sm" onClick={() => onDelete(ref)}>
           <Trash2 className="size-4" aria-hidden="true" />
           Delete this {KIND_LABEL[element.kind].toLowerCase()}
         </Button>

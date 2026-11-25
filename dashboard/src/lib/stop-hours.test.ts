@@ -8,6 +8,7 @@ import {
   clockText,
   dayText,
   fromDraft,
+  hoursProblems,
   intersectSegments,
   isChanged,
   mergeSegments,
@@ -160,6 +161,36 @@ describe("the form and the setting", () => {
   it("checks the hours and the place even while their limits are off, because they are sent", () => {
     expect(fromDraft(draft({ clock: false, ranges: [{ start: "07:00", end: "07:00" }] })).ok).toBe(false);
     expect(fromDraft(draft({ daylight: false, latitude: "abc", longitude: "0" })).ok).toBe(false);
+  });
+});
+
+describe("what is wrong with each field", () => {
+  it("says it at the field it is about, whatever is missing beside it", () => {
+    expect(hoursProblems(draft())).toEqual({ latitude: null, longitude: null, before: null, after: null, ranges: [null] });
+    expect(fromDraft(draft({ latitude: "999" }))).toEqual({ ok: false, problem: "The latitude must be a number from -90 to 90, like 40.71." });
+    expect(hoursProblems(draft({ latitude: "999" }))).toMatchObject({ latitude: expect.stringMatching(/-90 to 90/) as string });
+    expect(hoursProblems(draft({ latitude: "40.71" }))).toMatchObject({ latitude: null, longitude: expect.stringMatching(/-180 to 180/) as string });
+    expect(hoursProblems(draft({ daylight: true }))).toMatchObject({ latitude: expect.any(String) as string, longitude: expect.any(String) as string });
+    expect(hoursProblems(draft({ before: "999", after: "x" }))).toMatchObject({ before: expect.any(String) as string, after: expect.any(String) as string });
+  });
+
+  it("says it at the range it is about", () => {
+    const ranges = [
+      { start: "07:00", end: "19:00" },
+      { start: "08:00", end: "08:00" },
+      { start: "25:00", end: "" },
+    ];
+    expect(hoursProblems(draft({ ranges })).ranges).toEqual([null, "The range starts and ends at the same time.", expect.stringMatching(/HH:MM/) as string]);
+  });
+
+  it("agrees with the form: nothing is wrong exactly when it can be saved", () => {
+    const clean = (over: Parameters<typeof draft>[0]) => {
+      const { ranges, ...rest } = hoursProblems(draft(over));
+      return [...ranges, ...Object.values(rest)].every((one) => one === null);
+    };
+    for (const over of [{}, { latitude: "999" }, { latitude: "1", longitude: "2" }, { daylight: true }, { before: "" }, { ranges: [{ start: "07:00", end: "07:00" }] }]) {
+      expect(clean(over)).toBe(fromDraft(draft(over)).ok);
+    }
   });
 });
 
