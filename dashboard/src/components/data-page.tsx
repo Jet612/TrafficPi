@@ -68,7 +68,8 @@ export function DataPage() {
               options={DATA_PERIODS.map(({ value, label }) => ({ value, label }))}
               onChange={(value) => setStored({ ...stored, period: value })}
             />
-            <p className="text-sm tabular-nums text-ink-2" data-testid="data-range">
+            {/* Its line is there before its words are, so that the page does not move down for them. */}
+            <p className="min-h-5 min-w-28 text-sm tabular-nums text-ink-2" data-testid="data-range">
               {range}
             </p>
           </div>

@@ -287,8 +287,8 @@ export function TrailsCard() {
           dayRequest.error !== null ? (
             <LoadFailed what="The trails" retry={dayRequest.refresh} />
           ) : (
-            // The room the toolbar, the row of hours and the picture will take.
-            <div role="status" aria-busy="true" className="pt-[37rem] sm:pt-60">
+            // The room the toolbar, the row of hours and the picture will take. (The key keeps it from being made into the toolbar, which the browser would see jump.)
+            <div key="loading" role="status" aria-busy="true" className="pt-[37rem] sm:pt-60">
               <div className="grid aspect-video animate-pulse place-items-center rounded-lg bg-sunken text-sm text-ink-2 motion-reduce:animate-none">Loading…</div>
             </div>
           )
@@ -298,7 +298,7 @@ export function TrailsCard() {
             has passed. If this stays empty, check that trails are switched on under Setup.
           </p>
         ) : (
-          <div className="grid gap-3">
+          <div key="ready" className="grid gap-3">
             {/* One toolbar: which day, which kinds, what is drawn over the picture, and the play button. */}
             <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
               <div className="flex flex-wrap items-center gap-2">
