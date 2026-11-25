@@ -151,7 +151,12 @@ class PiCameraSource:
                 },
                 sensor=sensor,
                 controls=self._controls(),
-                queue=False,  # always hand out the freshest frame; if slow, frames are skipped
+                # Keep the newest finished frame for the next read, and only that one. Without it a
+                # frame that is finished while the last is worked on is thrown away, and the read
+                # waits for another: a loop that takes 34 ms instead of 33 then gets every second
+                # frame (on a board at 84 degrees, 20 frames a second and not 30). What is read may
+                # be a frame old; its own timestamp says so, and all timing uses that.
+                queue=True,
             )
             picam2.configure(config)
             picam2.start()

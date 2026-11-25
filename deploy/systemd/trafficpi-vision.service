@@ -48,11 +48,13 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 # Of the home folders it sees this checkout (read-only) and its data; and not /run/user, where the
-# login user's own systemd and D-Bus listen (see trafficpi-api.service).
+# login user's own systemd and D-Bus listen, nor into other processes of its user (PrivateUsers; see
+# trafficpi-api.service). Tried on 2026-11-25 with the real camera and accelerator: 30 fps.
 ProtectHome=tmpfs
 BindReadOnlyPaths=@INSTALL_DIR@
 BindPaths=@DATA_DIR@
 ReadWritePaths=@DATA_DIR@
+PrivateUsers=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes

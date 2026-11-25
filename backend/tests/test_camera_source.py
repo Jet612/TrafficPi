@@ -41,7 +41,7 @@ class FakePicamera2:
         return kwargs
 
     def configure(self, config) -> None:  # type: ignore[no-untyped-def]
-        pass
+        self.config = config
 
     def start(self) -> None:
         if FakePicamera2.failures_left > 0:
@@ -97,3 +97,23 @@ def test_a_camera_in_use_elsewhere_gets_a_helpful_message(
     fake_picamera2.construction_fails = True
     with pytest.raises(RuntimeError, match="is another program using it"):
         PiCameraSource().start()
+
+
+def test_the_newest_finished_frame_is_kept_for_the_next_read(
+    fake_picamera2: type[FakePicamera2],
+) -> None:
+    """Without it a loop that is a millisecond late waits for a whole further frame: on a hot board
+    that was 20 frames a second instead of 30."""
+    with PiCameraSource():
+        assert fake_picamera2.instances[0].config["queue"] is True
+
+
+def test_the_whole_view_at_the_detectors_size_in_rgb_with_the_focus_fixed(
+    fake_picamera2: type[FakePicamera2],
+) -> None:
+    with PiCameraSource():
+        config = fake_picamera2.instances[0].config
+    assert config["sensor"]["output_size"] == (2304, 1296)  # not a crop of the middle
+    assert config["lores"] == {"size": (640, 360), "format": "BGR888"}  # which is RGB in memory
+    assert config["controls"]["FrameRate"] == 30.0
+    assert config["controls"]["AfMode"] == 0 and config["controls"]["LensPosition"] == 0.0

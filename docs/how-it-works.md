@@ -220,7 +220,7 @@ If the camera fails (`source.read()` raises, or nothing comes for five seconds),
   - *the focus is fixed* far away, because a lens that hunts for focus blurs the cars;
   - *the exposure prefers short times*, for the same reason.
 
-  `queue=False` means "always give me the newest frame". If we were slow, the old ones are skipped rather than piling up.
+  `queue=True` keeps the newest finished frame for the next read, and only that one, so frames never pile up. Without it, a loop that takes 34 milliseconds instead of 33 would miss every second frame: the one that was ready a moment too early is thrown away, and the read waits for the next. On a hot board that was the difference between 20 frames a second and 30.
 - **`VideoFileSource`**, a recorded video, as fast as it can be read.
 - **`RealtimeLoopSource`**, a recorded video played at its own speed, over and over, so that a recording can stand in for the camera.
 

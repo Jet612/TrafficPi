@@ -154,10 +154,11 @@ def test_a_service_sees_the_checkout_and_its_data_and_nothing_else_in_the_home_f
         "BindReadOnlyPaths=@INSTALL_DIR@",
         "BindPaths=@DATA_DIR@",
         "ReadWritePaths=@DATA_DIR@",
+        "PrivateUsers=yes",  # or /proc/<another process of the same user>/root is a way out
     ):
         assert option in lines, option
 
 
-def test_the_web_service_cannot_reach_other_processes_of_its_user() -> None:
+def test_the_web_service_has_room_for_connections_that_only_wait() -> None:
     lines = (UNITS / "trafficpi-api.service").read_text().splitlines()
-    assert {"PrivateUsers=yes", "MemoryDenyWriteExecute=yes", "LimitNOFILE=65536"} <= set(lines)
+    assert {"MemoryDenyWriteExecute=yes", "LimitNOFILE=65536"} <= set(lines)
