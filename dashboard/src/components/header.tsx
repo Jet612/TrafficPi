@@ -141,7 +141,7 @@ function StatusPill({ status }: { status: HeaderStatus }) {
       <span data-testid="status-text" className={cn("min-w-0 leading-tight", live && "font-semibold uppercase tracking-wide")}>
         {status.label}
       </span>
-      {status.extra && <span className="shrink-0 tabular-nums text-ink-2">{status.extra}</span>}
+      {status.extra && <span className="shrink-0 leading-tight tabular-nums text-ink-2">{status.extra}</span>}
     </>
   );
   return (
