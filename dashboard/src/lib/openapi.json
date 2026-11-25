@@ -4070,6 +4070,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
@@ -4695,6 +4697,7 @@
             "name": "from_ms",
             "required": true,
             "schema": {
+              "maximum": 7258118400000,
               "minimum": 0,
               "title": "From Ms",
               "type": "integer"
@@ -4705,6 +4708,7 @@
             "name": "to_ms",
             "required": true,
             "schema": {
+              "maximum": 7258118400000,
               "minimum": 0,
               "title": "To Ms",
               "type": "integer"
@@ -4964,6 +4968,7 @@
             "name": "from_ms",
             "required": true,
             "schema": {
+              "maximum": 7258118400000,
               "minimum": 0,
               "title": "From Ms",
               "type": "integer"
@@ -4974,6 +4979,7 @@
             "name": "to_ms",
             "required": true,
             "schema": {
+              "maximum": 7258118400000,
               "minimum": 0,
               "title": "To Ms",
               "type": "integer"
@@ -5052,6 +5058,8 @@
             "schema": {
               "anyOf": [
                 {
+                  "maximum": 9223372036854775807,
+                  "minimum": 0,
                   "type": "integer"
                 },
                 {
@@ -5193,6 +5201,7 @@
             "name": "from_ms",
             "required": true,
             "schema": {
+              "maximum": 7258118400000,
               "minimum": 0,
               "title": "From Ms",
               "type": "integer"
@@ -5203,6 +5212,7 @@
             "name": "to_ms",
             "required": true,
             "schema": {
+              "maximum": 7258118400000,
               "minimum": 0,
               "title": "To Ms",
               "type": "integer"
@@ -5244,6 +5254,8 @@
             "name": "event_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
               "title": "Event Id",
               "type": "integer"
             }
@@ -5282,6 +5294,8 @@
             "name": "event_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
               "title": "Event Id",
               "type": "integer"
             }
@@ -5332,6 +5346,8 @@
             "name": "event_id",
             "required": true,
             "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 0,
               "title": "Event Id",
               "type": "integer"
             }

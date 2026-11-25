@@ -6,11 +6,17 @@ and then it would also allow a script that someone managed to inject. Instead th
 lists the hash of each inline script that page really contains: the browser runs those and no
 others. The hashes are worked out from the file that is being sent (and again when the file
 changes), so a rebuilt dashboard needs no restart and no list to keep up.
+
+The text files are sent compressed, which makes them a third of the size, and the files whose names
+hold a hash of what is in them are kept by the browser for good: over a Wi-Fi link of a megabit a
+second the first visit took 11 seconds for the scripts alone, and every later one asked about each
+of them again.
 """
 
 from __future__ import annotations
 
 import base64
+import gzip
 import hashlib
 import os
 from collections.abc import Iterable
@@ -19,6 +25,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import Headers
 from starlette.responses import FileResponse, RedirectResponse, Response
 from starlette.staticfiles import PathLike, StaticFiles
 from starlette.types import Scope
@@ -89,6 +96,60 @@ def _set_policy(response: Response, path: str | Path, stat: os.stat_result) -> N
         response.headers["Content-Security-Policy"] = content_security_policy(hashes)
 
 
+COMPRESSIBLE = {".js", ".css", ".html", ".json", ".svg", ".txt", ".webmanifest"}
+MIN_COMPRESSED_BYTES = 1024  # a smaller file fits in a packet as it is
+# Next.js names the files in here by what is in them, so a name never means anything else.
+HASHED_FOLDER = "/_next/static/"
+KEEP_FOR_GOOD = "public, max-age=31536000, immutable"
+ASK_EVERY_TIME = "no-cache"  # kept, and shown only after asking whether it is still the newest
+
+
+@lru_cache(maxsize=128)
+def _gzipped(path: str, mtime_ns: int, size: int) -> bytes:
+    """One version of one file, compressed once (its time and size are part of the cache key). The
+    whole dashboard is under half a megabyte like this."""
+    return gzip.compress(Path(path).read_bytes(), 9, mtime=0)
+
+
+def _accepts_gzip(header: str) -> bool:
+    """Whether an Accept-Encoding header names gzip and does not refuse it (``gzip;q=0``)."""
+    for part in header.lower().split(","):
+        name, _, weight = part.partition(";")
+        if name.strip() in ("gzip", "*"):
+            return weight.replace(" ", "") not in ("q=0", "q=0.0", "q=0.00", "q=0.000")
+    return False
+
+
+async def _compressed(response: Response, scope: Scope) -> Response:
+    """The same answer with its body compressed, when that is worth doing and the browser can read
+    it. A part of a file (``Range``) is sent as it is: its offsets are those of the file."""
+    if not isinstance(response, FileResponse) or response.status_code != 200:
+        return response
+    if Path(response.path).suffix not in COMPRESSIBLE:
+        return response
+    response.headers.add_vary_header("Accept-Encoding")
+    asked = Headers(scope=scope)
+    stat = response.stat_result
+    if (
+        scope["method"] != "GET"
+        or "range" in asked
+        or not _accepts_gzip(asked.get("accept-encoding", ""))
+        or stat is None
+        or stat.st_size < MIN_COMPRESSED_BYTES
+    ):
+        return response
+    body = await run_in_threadpool(_gzipped, str(response.path), stat.st_mtime_ns, stat.st_size)
+    headers = {
+        name: value
+        for name, value in response.headers.items()
+        if name not in ("content-length", "accept-ranges")
+    }
+    headers["content-encoding"] = "gzip"
+    # Not byte for byte the file, so the tag is a weak one; it still answers "not modified".
+    headers["etag"] = "W/" + headers["etag"].removeprefix("W/")
+    return Response(body, headers=headers)
+
+
 # Pages that have a new address. A bookmark or a link to the old one is sent on. The redirect is
 # temporary (307) so that a browser never keeps it: the old name could be used again.
 MOVED_PAGES = {"history": "/review/"}
@@ -109,6 +170,8 @@ class DashboardFiles(StaticFiles):
         _set_policy(
             response, str(full_path), stat_result
         )  # a 200, or the 304 that answers a reload
+        hashed = HASHED_FOLDER in Path(full_path).as_posix()
+        response.headers["Cache-Control"] = KEEP_FOR_GOOD if hashed else ASK_EVERY_TIME
         return response
 
     async def get_response(self, path: str, scope: Scope) -> Response:
@@ -120,4 +183,4 @@ class DashboardFiles(StaticFiles):
         if isinstance(response, FileResponse) and response.status_code == 404:
             stat = response.stat_result or Path(response.path).stat()
             await run_in_threadpool(_set_policy, response, str(response.path), stat)
-        return response
+        return await _compressed(response, scope)

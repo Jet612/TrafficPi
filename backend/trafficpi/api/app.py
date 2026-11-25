@@ -19,6 +19,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import websockets
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response, WebSocket
+from fastapi import Path as PathParameter
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.concurrency import run_in_threadpool
@@ -95,7 +96,14 @@ from trafficpi.core.profile import (
 from trafficpi.core.stop_hours import judging_at
 from trafficpi.core.trail_settings import TrailSettings
 from trafficpi.db.mail_store import MailStore
-from trafficpi.db.store import STOP_OUTCOMES, EventRow, Store, open_store
+from trafficpi.db.store import (
+    STOP_OUTCOMES,
+    EventRow,
+    Store,
+    evidence_values,
+    open_store,
+    trail_values,
+)
 from trafficpi.mail.mailer import Mailer
 from trafficpi.mail.scheduler import MailScheduler
 from trafficpi.mail.service import MailService
@@ -108,6 +116,14 @@ BUSY_LOG_EVERY_S = 60.0  # a login flood is said to be one once a minute, not on
 WHERE_FROM = {"body", "query", "path", "header", "cookie"}  # the first part of a FastAPI error path
 SERIES_LIMITS_S = {"minute": 2 * 86400, "hour": 62 * 86400, "day": 1100 * 86400}
 MAX_STOP_RANGE_S = 366 * 86400
+# The most a time or an id in a request may be: the year 2200, and the largest whole number SQLite
+# keeps. Beyond them a query or a date cannot be worked out, and the answer was a 500.
+MAX_MS = 7_258_118_400_000
+MAX_ID = 2**63 - 1
+# An open stream is asked this often whether its login still holds, so that setting a new password
+# ends what is being watched too, and not only the next request.
+SESSION_RECHECK_S = 15.0
+MAX_PREVIEWS = 12  # streams of the camera at once: each takes 2 Mbit/s, and a thread now and then
 EVIDENCE_CACHE = "private, max-age=86400"  # a picture or a clip is never changed once it is written
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
@@ -140,6 +156,7 @@ class ApiContext:
     busy_logged_at: float = float("-inf")  # time.monotonic() of the last "too busy to log in" line
     started: float = field(default_factory=time.monotonic)  # for the API's own uptime
     sizes: machine.TtlCache = field(default_factory=machine.TtlCache)
+    previews: int = 0  # how many viewers the camera's stream has now (touched on the loop only)
 
 
 def _ctx(request: Request) -> ApiContext:
@@ -324,6 +341,9 @@ def require_user(request: Request) -> str:
 
 
 User = Annotated[str, Depends(require_user)]
+Moment = Annotated[int, Query(ge=0, le=MAX_MS)]  # ms since the epoch
+EventId = Annotated[int, PathParameter(ge=0, le=MAX_ID)]
+BeforeId = Annotated[int | None, Query(ge=0, le=MAX_ID)]
 
 
 def create_app(
@@ -531,12 +551,14 @@ def create_app(
             )
         except VisionUnavailable:
             vision_status = VisionStatus(status="unreachable")
-        usage = shutil.disk_usage(settings.data_dir if settings.data_dir.exists() else ".")
-        sizes, backup, memtest = await run_in_threadpool(
+        usage, sizes, backup, memtest, events_total, zone = await run_in_threadpool(
             lambda: (
+                shutil.disk_usage(settings.data_dir if settings.data_dir.exists() else "."),
                 ctx.sizes.usage(settings.data_dir),
                 machine.newest_backup(settings.data_dir),
                 machine.memtest_result(settings.data_dir),
+                ctx.store.event_count(),
+                str(_timezone(ctx.store)),
             )
         )
         return StatusResponse(
@@ -550,9 +572,9 @@ def create_app(
                 total_gb=round(usage.total / 1e9, 1),
                 used_percent=round(100 * usage.used / usage.total, 1),
             ),
-            events_total=ctx.store.event_count(),
+            events_total=events_total,
             now_ms=ctx.clock.now_ms(),
-            timezone=str(_timezone(ctx.store)),
+            timezone=zone,
         )
 
     @app.get("/api/system/history", response_model=SystemHistory)
@@ -585,8 +607,8 @@ def create_app(
     @app.get("/api/stats/series", response_model=list[SeriesPoint])
     def stats_series(
         user: User,
-        from_ms: Annotated[int, Query(ge=0)],
-        to_ms: Annotated[int, Query(ge=0)],
+        from_ms: Moment,
+        to_ms: Moment,
         bucket: Literal["minute", "hour", "day"] = "hour",
     ) -> list[dict[str, Any]]:
         if to_ms <= from_ms:
@@ -748,7 +770,7 @@ def create_app(
     def events(
         user: User,
         limit: Annotated[int, Query(ge=1, le=500)] = 50,
-        before_id: int | None = None,
+        before_id: BeforeId = None,
         type: str | None = None,
     ) -> list[EventOut]:
         return [
@@ -769,13 +791,13 @@ def create_app(
     @app.get("/api/stops", response_model=list[StopOut])
     def stops(
         user: User,
-        from_ms: Annotated[int, Query(ge=0)],
-        to_ms: Annotated[int, Query(ge=0)],
+        from_ms: Moment,
+        to_ms: Moment,
         outcome: str | None = None,
         review: Literal["unreviewed", "confirmed", "false_positive", "counted"] | None = None,
         sign: str | None = None,
         limit: Annotated[int, Query(ge=1, le=500)] = 50,
-        before_id: int | None = None,
+        before_id: BeforeId = None,
     ) -> list[StopOut]:
         """What vehicles did at stop signs in a range, newest first; ``before_id`` pages on.
 
@@ -799,8 +821,8 @@ def create_app(
     @app.get("/api/stops/summary", response_model=StopSummary)
     def stops_summary(
         user: User,
-        from_ms: Annotated[int, Query(ge=0)],
-        to_ms: Annotated[int, Query(ge=0)],
+        from_ms: Moment,
+        to_ms: Moment,
     ) -> StopSummary:
         """How many stop events had each outcome in a range, and how many have been looked at."""
         _check_stop_range(from_ms, to_ms)
@@ -812,7 +834,7 @@ def create_app(
         )
 
     @app.put("/api/stops/{event_id}/review", response_model=StopOut)
-    def review_stop(event_id: int, body: ReviewRequest, user: User) -> StopOut:
+    def review_stop(event_id: EventId, body: ReviewRequest, user: User) -> StopOut:
         """Say what a person made of a stop event: confirmed, a false positive, or null to undo."""
         reviewed = ctx.store.review_stop(event_id, body.state, now_ms=ctx.clock.now_ms())
         if reviewed is None:
@@ -839,12 +861,12 @@ def create_app(
         )
 
     @app.get("/api/stops/{event_id}/snapshot.jpg")
-    def stop_snapshot(event_id: int, user: User) -> FileResponse:
+    def stop_snapshot(event_id: EventId, user: User) -> FileResponse:
         """The picture of the moment a vehicle crossed the stop line (when one is kept)."""
         return evidence_response(event_id, "snapshot")
 
     @app.get("/api/stops/{event_id}/clip.mp4")
-    def stop_clip(event_id: int, user: User) -> FileResponse:
+    def stop_clip(event_id: EventId, user: User) -> FileResponse:
         """The clip around that moment (when one is kept); it can be played and seeked in."""
         return evidence_response(event_id, "clip")
 
@@ -897,7 +919,8 @@ def create_app(
 
     @app.put("/api/profile", response_model=ProfileSaved)
     async def put_profile(user: User, profile: Profile) -> ProfileSaved:
-        version = ctx.store.set_profile(profile.model_dump(mode="json"), now_ms=ctx.clock.now_ms())
+        document, now_ms = profile.model_dump(mode="json"), ctx.clock.now_ms()
+        version = await run_in_threadpool(ctx.store.set_profile, document, now_ms=now_ms)
         return ProfileSaved(version=version, vision_notified=await ctx.vision.reload())
 
     @app.post("/api/profile/check", response_model=ProfileCheck)
@@ -925,10 +948,14 @@ def create_app(
             raise HTTPException(status_code=503, detail="camera unavailable") from exc
         if not picture.startswith(b"\xff\xd8"):
             raise HTTPException(status_code=502, detail="the camera did not return a picture")
-        ensure_private_dir(settings.data_dir)
-        temporary = settings.reference_path.with_suffix(".jpg.tmp")
-        temporary.write_bytes(picture)
-        temporary.replace(settings.reference_path)  # readers never see half a picture
+
+        def keep() -> None:
+            ensure_private_dir(settings.data_dir)
+            temporary = settings.reference_path.with_suffix(".jpg.tmp")
+            temporary.write_bytes(picture)
+            temporary.replace(settings.reference_path)  # readers never see half a picture
+
+        await run_in_threadpool(keep)
         return ReferenceSaved(reference_at=reference_taken_at() or ctx.clock.now_ms())
 
     @app.get("/api/settings", response_model=Settings)
@@ -961,28 +988,31 @@ def create_app(
             raise HTTPException(
                 status_code=422, detail=f"unknown time zone {body.timezone!r}"
             ) from exc
-        ctx.store.set_setting("timezone", body.timezone)
-        ctx.store.set_setting("units", body.units)
-        ctx.store.set_setting("remote_live_video", body.remote_live_video)
-        ctx.store.set_setting(DETECT_PEOPLE_KEY, body.detect_people)
-        ctx.store.set_trail_settings(
-            TrailSettings(
-                enabled=body.trails_enabled,
-                people=body.trails_people,
-                keep_days=body.trails_keep_days,
-            )
-        )
-        ctx.store.set_evidence_settings(
-            EvidenceSettings(
-                enabled=body.evidence_enabled,
-                keep_days=body.evidence_keep_days,
-                max_mb=body.evidence_max_mb,
-                rolling_clip_hours=body.evidence_rolling_clip_hours,
-                did_not_stop_clip_hours=body.evidence_did_not_stop_clip_hours,
-                keep_rolling=body.evidence_keep_rolling,
-                keep_did_not_stop=body.evidence_keep_did_not_stop,
-            )
-        )
+        values = {
+            "timezone": body.timezone,
+            "units": body.units,
+            "remote_live_video": body.remote_live_video,
+            DETECT_PEOPLE_KEY: body.detect_people,
+            **trail_values(
+                TrailSettings(
+                    enabled=body.trails_enabled,
+                    people=body.trails_people,
+                    keep_days=body.trails_keep_days,
+                )
+            ),
+            **evidence_values(
+                EvidenceSettings(
+                    enabled=body.evidence_enabled,
+                    keep_days=body.evidence_keep_days,
+                    max_mb=body.evidence_max_mb,
+                    rolling_clip_hours=body.evidence_rolling_clip_hours,
+                    did_not_stop_clip_hours=body.evidence_did_not_stop_clip_hours,
+                    keep_rolling=body.evidence_keep_rolling,
+                    keep_did_not_stop=body.evidence_keep_did_not_stop,
+                )
+            ),
+        }
+        await run_in_threadpool(ctx.store.set_settings, values)
         await ctx.vision.reload()  # the vision service reads these settings when told to
         return body
 
@@ -997,7 +1027,7 @@ def create_app(
 
     @app.get("/api/preview.mjpg")
     async def preview(request: Request, user: User) -> StreamingResponse:
-        if _via_cloudflare(request) and not remote_video_allowed():
+        if _via_cloudflare(request) and not await run_in_threadpool(remote_video_allowed):
             raise HTTPException(
                 status_code=403,
                 detail=(
@@ -1005,25 +1035,40 @@ def create_app(
                     "switch it on in Settings"
                 ),
             )
+        if ctx.previews >= MAX_PREVIEWS:
+            raise HTTPException(
+                status_code=503,
+                detail="too many viewers are watching the camera; close one and try again",
+            )
         try:
             content_type, chunks = await ctx.vision.open_preview()
         except VisionUnavailable as exc:
             raise HTTPException(status_code=503, detail="camera unavailable") from exc
+        cookie = request.cookies.get(COOKIE_NAME)
 
-        async def until_shutdown() -> AsyncIterator[bytes]:
+        async def while_allowed() -> AsyncIterator[bytes]:
+            """The stream, until the service stops or the login it was opened with ends."""
+            ctx.previews += 1
+            recheck_at = time.monotonic() + SESSION_RECHECK_S
             try:
                 async for chunk in chunks:
                     if ctx.stopping.is_set():
                         return
+                    if time.monotonic() >= recheck_at:
+                        recheck_at = time.monotonic() + SESSION_RECHECK_S
+                        if await run_in_threadpool(_logged_in_user, ctx, cookie) is None:
+                            return
                     yield chunk
             finally:
+                ctx.previews -= 1
                 await chunks.aclose()  # type: ignore[attr-defined]
 
-        return StreamingResponse(until_shutdown(), media_type=content_type)
+        return StreamingResponse(while_allowed(), media_type=content_type)
 
     @app.websocket("/api/live")
     async def live(websocket: WebSocket) -> None:
-        allowed = _logged_in_user(ctx, websocket.cookies.get(COOKIE_NAME)) is not None
+        cookie = websocket.cookies.get(COOKIE_NAME)
+        allowed = await run_in_threadpool(_logged_in_user, ctx, cookie) is not None
         if not allowed or not _same_origin(
             websocket.headers.get("origin"), websocket.headers.get("host"), settings.allowed_origins
         ):
@@ -1052,7 +1097,19 @@ def create_app(
                 if message["type"] == "websocket.disconnect":
                     return
 
-        tasks = [asyncio.create_task(relay()), asyncio.create_task(watch_client())]
+        async def watch_session() -> None:
+            """Returns when the login the socket was opened with no longer holds."""
+            while True:
+                await asyncio.sleep(SESSION_RECHECK_S)
+                if await run_in_threadpool(_logged_in_user, ctx, cookie) is None:
+                    await websocket.close(code=1008)
+                    return
+
+        tasks = [
+            asyncio.create_task(relay()),
+            asyncio.create_task(watch_client()),
+            asyncio.create_task(watch_session()),
+        ]
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:

@@ -14,6 +14,7 @@ import websockets
 from fastapi.testclient import TestClient
 from sqlalchemy import delete
 from starlette.types import Message
+from starlette.websockets import WebSocketDisconnect
 from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
@@ -850,6 +851,62 @@ def test_an_open_preview_ends_when_the_server_starts_shutting_down(
         response = c.get("/api/preview.mjpg")  # returns only once the stream has ended
         assert time.monotonic() - started < 10
     assert response.content.startswith(b"--frame") and stream.closed
+
+
+def test_a_stream_and_a_socket_end_when_the_password_is_changed(
+    tmp_path: Path, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("trafficpi.api.app.SESSION_RECHECK_S", 0.1)
+    stream = EndlessStream()
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        headers = {"content-type": "multipart/x-mixed-replace; boundary=frame"}
+        return httpx.Response(200, headers=headers, stream=stream)
+
+    config = ApiSettings(data_dir=tmp_path, dashboard_dir=None)
+    app = create_app(
+        config, store=store, vision=VisionClient("http://v", transport=httpx.MockTransport(handler))
+    )
+    new_hash = hash_password("another password")
+    with TestClient(app) as c:
+        c.post("/api/auth/login", json={"username": "admin", "password": PASSWORD})
+        app.state.ctx.vision.base_url = "http://127.0.0.1:1"  # the socket says offline, and waits
+        with c.websocket_connect("/api/live") as socket:
+            assert socket.receive_json() == {"type": "offline"}
+            threading.Timer(0.3, lambda: store.set_password_hash("admin", new_hash)).start()
+            started = time.monotonic()
+            response = c.get("/api/preview.mjpg")  # returns only once the stream has ended
+            assert response.content.startswith(b"--frame") and stream.closed
+            with pytest.raises(WebSocketDisconnect) as ended:
+                while True:
+                    socket.receive_json()
+            assert ended.value.code == 1008
+            assert time.monotonic() - started < 10
+        assert app.state.ctx.previews == 0
+
+
+def test_a_viewer_too_many_is_turned_away_and_told_so(logged_in: TestClient) -> None:
+    ctx = logged_in.app.state.ctx  # type: ignore[attr-defined]
+    ctx.previews = 12
+    refused = logged_in.get("/api/preview.mjpg")
+    assert refused.status_code == 503 and "too many viewers" in refused.json()["detail"]
+    ctx.previews = 0
+    assert logged_in.get("/api/preview.mjpg").status_code == 200
+    assert ctx.previews == 0  # counted while it lasted
+
+
+def test_the_settings_of_the_page_are_saved_all_together(
+    logged_in: TestClient, store: Store, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The vision service reads them when told to: never half of the new ones."""
+    body = logged_in.get("/api/settings").json()
+    saved = []
+    real = store.set_settings
+    monkeypatch.setattr(store, "set_settings", lambda values: (saved.append(values), real(values)))
+    body |= {"units": "kmh", "trails_keep_days": 9, "evidence_max_mb": 999}
+    assert logged_in.put("/api/settings", json=body).status_code == 200
+    assert len(saved) == 1
+    assert logged_in.get("/api/settings").json() == body
 
 
 def test_relays_answer_503_when_the_camera_is_unreachable(

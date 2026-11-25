@@ -586,3 +586,120 @@ def test_sockets_and_other_scopes_are_not_limited() -> None:
     for kind in ("websocket", "lifespan"):
         asyncio.run(run_asgi(limit, body_chunks=[b"x" * 100], declare_length=True, scope_type=kind))
     assert seen == ["websocket", "lifespan"]
+
+
+# --- the dashboard's files: compressed, and kept by the browser ---------------------------------
+
+
+@pytest.fixture
+def big_site(tmp_path: Path, store: Store) -> Iterator[TestClient]:
+    root = tmp_path / "big"
+    chunks = root / "_next" / "static" / "chunks"
+    chunks.mkdir(parents=True)
+    (root / "index.html").write_text(
+        "<!doctype html><script>start()</script>" + "<p>a page</p>" * 500
+    )
+    (chunks / "abc123.js").write_text("export const numbers = [1, 2, 3];\n" * 500)
+    (chunks / "tiny.js").write_text("1")
+    (root / "icon.png").write_bytes(b"\x89PNG" + bytes(5_000))
+    with TestClient(make_app(tmp_path, store, dashboard_dir=root), base_url="http://t") as c:
+        c.headers["accept-encoding"] = "identity"
+        yield c
+
+
+SCRIPT = "/_next/static/chunks/abc123.js"
+
+
+def test_a_script_is_sent_compressed_to_a_browser_that_reads_gzip(big_site: TestClient) -> None:
+    plain = big_site.get(SCRIPT)
+    assert "content-encoding" not in plain.headers and len(plain.content) == 17_000
+    packed = big_site.get(SCRIPT, headers={"accept-encoding": "br, gzip;q=0.8"})
+    assert packed.headers["content-encoding"] == "gzip"
+    assert int(packed.headers["content-length"]) < 500
+    assert packed.content == plain.content  # what the browser makes of it
+    assert packed.headers["content-type"] == plain.headers["content-type"]
+    for response in (plain, packed):
+        assert response.headers["vary"] == "Accept-Encoding"
+
+
+@pytest.mark.parametrize("accept", ["identity", "br", "gzip;q=0", "gzip; q=0", ""])
+def test_a_browser_that_does_not_read_gzip_gets_the_file_as_it_is(
+    big_site: TestClient, accept: str
+) -> None:
+    response = big_site.get(SCRIPT, headers={"accept-encoding": accept})
+    assert "content-encoding" not in response.headers and len(response.content) == 17_000
+
+
+def test_a_compressed_page_keeps_its_policy_and_is_asked_about_every_time(
+    big_site: TestClient,
+) -> None:
+    plain = big_site.get("/")
+    packed = big_site.get("/", headers={"accept-encoding": "gzip"})
+    assert packed.headers["content-encoding"] == "gzip" and packed.text == plain.text
+    assert policy_of(packed) == policy_of(plain)
+    assert any(source.startswith("'sha256-") for source in policy_of(packed)["script-src"])
+    assert packed.headers["cache-control"] == "no-cache"  # a new build is seen at the next visit
+
+
+def test_files_named_by_their_contents_are_kept_for_good_and_no_others(
+    big_site: TestClient,
+) -> None:
+    assert big_site.get(SCRIPT).headers["cache-control"] == "public, max-age=31536000, immutable"
+    assert big_site.get("/icon.png").headers["cache-control"] == "no-cache"
+    missing = big_site.get("/_next/static/chunks/gone.js")
+    assert missing.status_code == 404
+    assert "immutable" not in missing.headers.get("cache-control", "")
+
+
+def test_the_tag_of_a_compressed_file_still_answers_not_modified(big_site: TestClient) -> None:
+    packed = big_site.get(SCRIPT, headers={"accept-encoding": "gzip"})
+    assert packed.headers["etag"].startswith('W/"')
+    for accept in ("gzip", "identity"):
+        again = big_site.get(
+            SCRIPT, headers={"accept-encoding": accept, "if-none-match": packed.headers["etag"]}
+        )
+        assert again.status_code == 304 and again.content == b""
+
+
+def test_what_is_small_or_a_picture_or_a_part_of_a_file_is_not_compressed(
+    big_site: TestClient,
+) -> None:
+    gzip_please = {"accept-encoding": "gzip"}
+    for path in ("/_next/static/chunks/tiny.js", "/icon.png"):
+        assert "content-encoding" not in big_site.get(path, headers=gzip_please).headers
+    part = big_site.get(SCRIPT, headers={**gzip_please, "range": "bytes=0-9"})
+    assert part.status_code == 206 and part.content == b"export con"
+    assert "content-encoding" not in part.headers
+    head = big_site.head(SCRIPT, headers=gzip_please)
+    assert head.status_code == 200 and head.content == b""
+
+
+def test_a_rebuilt_file_is_compressed_again(big_site: TestClient, tmp_path: Path) -> None:
+    first = big_site.get(SCRIPT, headers={"accept-encoding": "gzip"})
+    (tmp_path / "big" / SCRIPT.lstrip("/")).write_text("export const numbers = [4];\n" * 500)
+    second = big_site.get(SCRIPT, headers={"accept-encoding": "gzip"})
+    assert "[1, 2, 3]" in first.text and "[4]" in second.text
+    assert first.headers["etag"] != second.headers["etag"]
+
+
+# --- numbers no database can look up ------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/events?before_id=99999999999999999999",
+        "/api/events?before_id=-1",
+        "/api/stops?from_ms=1&to_ms=99999999999999999999",
+        "/api/stops?from_ms=99999999999999999998&to_ms=99999999999999999999",
+        "/api/stops?from_ms=0&to_ms=5&before_id=99999999999999999999",
+        "/api/stops/summary?from_ms=99999999999999999998&to_ms=99999999999999999999",
+        "/api/stops/99999999999999999999/snapshot.jpg",
+        "/api/stops/99999999999999999999/clip.mp4",
+        "/api/stats/series?from_ms=99999999999999990&to_ms=99999999999999999&bucket=day",
+    ],
+)
+def test_a_number_too_large_for_the_database_is_refused_and_not_an_error(
+    logged_in: TestClient, path: str
+) -> None:
+    assert logged_in.get(path).status_code == 422
