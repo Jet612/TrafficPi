@@ -20,8 +20,8 @@ from trafficpi.api.front_door import HostGuard, PatientProtocol, host_name, is_o
     ("header", "name"),
     [
         ("192.168.1.9:8000", "192.168.1.9"),
-        ("Raspi5.local", "raspi5.local"),
-        ("raspi5.local.:8000", "raspi5.local"),
+        ("Street-Pi.local", "street-pi.local"),
+        ("street-pi.local.:8000", "street-pi.local"),
         ("[fe80::1]:8000", "fe80::1"),
         ("[::1]", "::1"),
         ("host:port", None),
@@ -38,8 +38,8 @@ def test_the_name_in_a_host_header(header: str, name: str | None) -> None:
 @pytest.mark.parametrize(
     "name",
     [
-        "192.168.1.9", "10.0.0.1", "100.76.9.38", "::1", "fe80::1", "localhost", "raspi5",
-        "raspi5.local", "pi.lan", "pi.home.arpa", "raspi5.tail1234.ts.net", "cam.internal",
+        "192.168.1.9", "10.0.0.1", "100.64.0.9", "::1", "fe80::1", "localhost", "street-pi",
+        "street-pi.local", "pi.lan", "pi.home.arpa", "street-pi.tail1234.ts.net", "cam.internal",
         "traffic.example.org",
     ],
 )  # fmt: skip
@@ -78,7 +78,7 @@ def test_a_page_that_rebinds_its_name_to_the_pi_gets_nothing() -> None:
     assert refused.status_code == 421
 
 
-@pytest.mark.parametrize("host", ["192.168.1.9:8000", "raspi5.local", "pi.tail1.ts.net:8443"])
+@pytest.mark.parametrize("host", ["192.168.1.9:8000", "street-pi.local", "pi.tail1.ts.net:8443"])
 def test_the_pis_own_names_are_answered(host: str) -> None:
     assert guarded("192.168.1.50").get("/", headers={"host": host}).status_code == 200
 
