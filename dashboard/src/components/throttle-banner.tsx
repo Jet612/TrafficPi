@@ -13,7 +13,9 @@ const REFRESH_MS = 60_000;
 /** The stretch the banner looks back over, whatever period the health card below is set to. */
 const LOOKBACK_HOURS = 24;
 
-const selectTrouble = (snapshot: LiveSnapshot): string => (snapshot.state?.system.throttled_now ?? []).join("|");
+/** What is wrong now, while the link and the vision service are up (the camera need not be). */
+const selectTrouble = (snapshot: LiveSnapshot): string =>
+  snapshot.connection === "open" && snapshot.visionOnline ? (snapshot.state?.system.throttled_now ?? []).join("|") : "";
 
 /**
  * The first thing the System page says when the Pi has been struggling: that it was throttled in the

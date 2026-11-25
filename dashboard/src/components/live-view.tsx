@@ -30,6 +30,9 @@ interface Prefs extends OverlayOptions {
   video: boolean;
 }
 
+/** A still that has neither come nor failed by then is asked for again. */
+const STILL_GIVE_UP_MS = 30_000;
+
 const DEFAULT_PREFS: Prefs = { video: true, ...DEFAULT_OVERLAY };
 
 function subscribeVisibility(onChange: () => void) {
@@ -68,16 +71,48 @@ function StillPicture({
   onFailed: () => void;
 }) {
   const [n, setN] = useState(0);
+  const [shown, setShown] = useState(-1);
+  // The next one is asked for a while after this one has come: on a link slower than the wait, asking
+  // by the clock would give each up for the next and never show any.
   useEffect(() => {
-    const timer = setInterval(() => setN((value) => value + 1), STILL_REFRESH_MS);
-    return () => clearInterval(timer);
-  }, []);
+    const timer = setTimeout(() => setN((value) => value + 1), shown === n ? STILL_REFRESH_MS : STILL_GIVE_UP_MS);
+    return () => clearTimeout(timer);
+  }, [n, shown]);
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
       key={attempt}
       src={stillUrl(n)}
       alt="Still picture of the street, renewed every few seconds"
+      className="absolute inset-0 size-full object-fill"
+      onLoad={(event) => {
+        const { naturalWidth, naturalHeight } = event.currentTarget;
+        if (naturalWidth > 0 && naturalHeight > 0) onAspect(naturalWidth / naturalHeight);
+        setShown(n);
+      }}
+      onError={onFailed}
+    />
+  );
+}
+
+/**
+ * The live video. An <img> is how a browser plays an MJPEG stream (and Next's image component cannot), and a
+ * browser may go on fetching it after the element is gone from the page: its address is taken away first. The
+ * component is not mounted while the page is hidden.
+ */
+function VideoStream({ src, onAspect, onFailed }: { src: string; onAspect: (aspect: number) => void; onFailed: () => void }) {
+  const ref = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const image = ref.current;
+    if (!image) return;
+    image.src = src;
+    return () => image.removeAttribute("src");
+  }, [src]);
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      ref={ref}
+      alt="Live view of the street"
       className="absolute inset-0 size-full object-fill"
       onLoad={(event) => {
         const { naturalWidth, naturalHeight } = event.currentTarget;
@@ -102,6 +137,9 @@ export function LiveView() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const fullscreen = useFullscreen(stageRef);
   const trails = useRef(new Map<number, Trail>());
+  /** Words stand where the picture would be: nothing is drawn over them. */
+  const blankRef = useRef(false);
+  const repaint = useRef<() => void>(() => undefined);
   // The units a vehicle's speed is written in on its label; the overlay is painted outside React, so it reads them here.
   const unitsRef = useRef<SpeedUnits | undefined>(undefined);
   const speedUnits = useSpeedUnits();
@@ -145,6 +183,10 @@ export function LiveView() {
       const snapshot = client.getSnapshot();
       const current = overlayIsCurrent(snapshot);
       if (!current) drawn.clear();
+      if (!current || blankRef.current) {
+        context.clearRect(0, 0, size.width, size.height); // the last lines and boxes say nothing about now
+        return;
+      }
       const state = snapshot.state;
       const scene = {
         lines: state?.lines ?? [],
@@ -153,13 +195,14 @@ export function LiveView() {
         units: unitsRef.current,
         stopsPaused: pausedRef.current,
         // A still is seconds old: boxes drawn from the live data would sit beside the vehicles.
-        tracks: current && state && !still ? state.tracks : [],
+        tracks: state && !still ? state.tracks : [],
       };
       drawOverlay(ctx, size, scene, prefs, drawn, colors);
     };
     const schedule = () => {
       if (!pending) pending = requestAnimationFrame(paint);
     };
+    repaint.current = schedule;
     const resize = () => {
       const box = frame.getBoundingClientRect();
       const ratio = window.devicePixelRatio || 1;
@@ -205,6 +248,13 @@ export function LiveView() {
         ? { label: "Reconnecting to the video…" }
         : noPicture;
 
+  // With the video switched off the lines and the boxes are what there is to see; over any other words they are not.
+  const blank = prefs.video && placeholder !== null;
+  useEffect(() => {
+    blankRef.current = blank;
+    repaint.current();
+  }, [blank]);
+
   const set = (change: Partial<Prefs>) => setPrefs({ ...prefs, ...change });
 
   return (
@@ -235,19 +285,7 @@ export function LiveView() {
             )}
             {showStream && !still && process.env.NEXT_PUBLIC_TRAFFICPI_DEMO === "1" && <DemoVideo onAspect={setAspect} onFailed={() => setStreamFailed(true)} />}
             {showStream && !still && process.env.NEXT_PUBLIC_TRAFFICPI_DEMO !== "1" && (
-              // An <img> is how a browser plays an MJPEG stream, and Next's image component cannot.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={attempt}
-                src={`/api/preview.mjpg?attempt=${attempt}`}
-                alt="Live view of the street"
-                className="absolute inset-0 size-full object-fill"
-                onLoad={(event) => {
-                  const { naturalWidth, naturalHeight } = event.currentTarget;
-                  if (naturalWidth > 0 && naturalHeight > 0) setAspect(naturalWidth / naturalHeight);
-                }}
-                onError={() => setStreamFailed(true)}
-              />
+              <VideoStream key={attempt} src={`/api/preview.mjpg?attempt=${attempt}`} onAspect={setAspect} onFailed={() => setStreamFailed(true)} />
             )}
             {placeholder && (
               <div className="absolute inset-0 grid place-items-center p-6 text-center">
@@ -306,10 +344,10 @@ export function LiveView() {
   );
 }
 
-/** How many vehicles are in view. (The model's name is on the System page, which is where it is about.) */
-const selectTracked = (snapshot: LiveSnapshot) => snapshot.state?.tracks.filter((track) => track.confirmed).length ?? 0;
+/** How many vehicles are in view, or null when that is not known now. (The model's name is on the System page, which is where it is about.) */
+const selectTracked = (snapshot: LiveSnapshot) => (overlayIsCurrent(snapshot) ? (snapshot.state?.tracks.filter((track) => track.confirmed).length ?? 0) : null);
 
 function LiveFooter() {
   const tracked = useLiveSelector(selectTracked);
-  return <p className="text-sm text-ink-2">{tracked === 0 ? "No vehicles in view" : `${tracked} in view`}</p>;
+  return <p className="text-sm text-ink-2">{tracked === null ? "" : tracked === 0 ? "No vehicles in view" : `${tracked} in view`}</p>;
 }

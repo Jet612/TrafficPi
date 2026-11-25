@@ -1,6 +1,7 @@
 "use client";
 
 import { useId } from "react";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { Meter } from "@/components/ui/meter";
 import { StatTile } from "@/components/ui/stat";
@@ -10,10 +11,12 @@ import { api } from "@/lib/api";
 import { formatDuration, formatMegabytes, formatPercent } from "@/lib/format";
 import { usePoll } from "@/lib/hooks";
 import type { LiveSnapshot } from "@/lib/live";
+import { overlayIsCurrent } from "@/lib/connection-status";
 import { acceleratorFacts, backupLevel, backupText, chipName, dataFacts, latencyText, memoryTestText } from "@/lib/machine";
 import { cpuSeverity, describeThrottle, diskSeverity, temperatureSeverity, temperatureWord } from "@/lib/severity";
 
-const selectFps = (snapshot: LiveSnapshot) => (snapshot.state?.camera.ok ? Math.round(snapshot.state.fps) : null);
+/** The frame rate, while the link, the vision service and the camera are all up: the last one known says nothing about now. */
+const selectFps = (snapshot: LiveSnapshot) => (overlayIsCurrent(snapshot) && snapshot.state ? Math.round(snapshot.state.fps) : null);
 
 const capitalised = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
 
@@ -67,14 +70,15 @@ export function SystemCard() {
       <CardHeader>
         <div>
           <CardTitle>Right now</CardTitle>
-          <CardSubtitle>Readings from the camera loop and the Pi, renewed every few seconds.</CardSubtitle>
+          <CardSubtitle>Readings from the camera program and the Pi, renewed every few seconds.</CardSubtitle>
         </div>
+        <StaleNote error={status.error} updatedAt={status.updatedAt} />
       </CardHeader>
       <CardBody className="grid gap-6">
-        {status.loaded && data === null && <p className="text-sm text-ink">System details could not be loaded. Trying again.</p>}
+        {status.error !== null && data === null && <LoadFailed what="System details" retry={status.refresh} />}
 
         <Group title="Pipeline">
-          <StatTile label="Frame rate" value={fps === null ? "–" : `${fps} fps`} note={fps === null ? "no video" : "camera to counts"} />
+          <StatTile label="Frame rate" value={fps === null ? "–" : `${fps} fps`} note={fps === null ? "no video" : "pictures looked at"} />
           <StatTile
             label="Accelerator"
             value={data === null ? "–" : data.vision.status === "unreachable" ? "–" : chipName(accelerator?.architecture)}
@@ -91,11 +95,11 @@ export function SystemCard() {
           <StatTile
             label="CPU, whole Pi"
             value={cpu === null ? "–" : formatPercent(cpu)}
-            note={system?.cpu_cores != null ? `Camera loop: ${system.cpu_cores.toFixed(2)} cores` : undefined}
+            note={system?.cpu_cores != null ? `The camera program: ${formatPercent(system.cpu_cores * 100)} of one core` : undefined}
           >
             {cpu !== null && <Meter label="CPU in use" value={cpu} severity={cpuSeverity(cpu)} valueText={formatPercent(cpu)} />}
           </StatTile>
-          <StatTile label="Memory" value={system?.rss_mb != null ? formatMegabytes(system.rss_mb) : "–"} note="held by the camera loop" />
+          <StatTile label="Memory" value={system?.rss_mb != null ? formatMegabytes(system.rss_mb) : "–"} note="held by the camera program" />
           <StatTile label="Temperature" value={temp === null ? "–" : `${temp.toFixed(0)} °C`} note={temp === null ? undefined : temperatureWord(temp)}>
             {temp !== null && <Meter label="Processor temperature" min={30} max={85} value={temp} severity={temperatureSeverity(temp)} valueText={`${temp.toFixed(0)} degrees`} />}
           </StatTile>

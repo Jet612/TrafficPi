@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { Mail } from "lucide-react";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { Card, CardBody } from "@/components/ui/card";
 import { StatusBadge } from "@/components/ui/status";
 import { api } from "@/lib/api";
@@ -16,13 +17,13 @@ const REFRESH_MS = 60_000;
  * is on but cannot send). Everything else about it is on the Setup page, once.
  */
 export function MailSummary() {
-  const { data: state, error } = useRequest("mail", (signal) => api.mail(signal), { refreshMs: REFRESH_MS });
+  const { data: state, error, updatedAt, refresh } = useRequest("mail", (signal) => api.mail(signal), { refreshMs: REFRESH_MS });
   const now = useNow(60_000);
   if (state === null) {
     return error ? (
       <Card>
         <CardBody>
-          <p className="text-sm text-ink-2">The daily email&rsquo;s state could not be loaded.</p>
+          <LoadFailed what="The daily email's state" retry={refresh} />
         </CardBody>
       </Card>
     ) : null;
@@ -40,6 +41,7 @@ export function MailSummary() {
             Daily email
           </h2>
           <StatusBadge level={status.level}>{status.short}</StatusBadge>
+          <StaleNote error={error} updatedAt={updatedAt} />
           <Link href="/setup/" className="ml-auto text-sm font-medium text-accent underline underline-offset-2">
             Daily email settings
           </Link>
