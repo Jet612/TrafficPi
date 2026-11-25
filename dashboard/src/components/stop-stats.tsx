@@ -270,7 +270,7 @@ function Highlights({ stats }: { stats: StopStats }) {
         {facts.length === 0 ? (
           <p className="text-sm text-ink-2">Nothing to pick out yet.</p>
         ) : (
-          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className={cn("grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2", facts.length === 4 ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
             {facts.map((fact) => (
               <div key={fact.key} data-testid={`fact-${fact.key}`}>
                 <dt className="text-sm text-ink-2">{fact.label}</dt>

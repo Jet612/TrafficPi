@@ -1401,6 +1401,18 @@ try {
     await page.getByRole("button", { name: "Try again" }).click();
     await page.getByTestId("data-traffic-counted").waitFor();
     assert.equal(await page.getByText("The traffic numbers could not be loaded.").count(), 0, "the failure is gone once it works");
+    // nothing counted: one sentence, and not two blank charts
+    await page.route(trafficRoute, async (route) => {
+      const response = await route.fetch();
+      const real = await response.json();
+      const none = (rows) => rows.map((row) => ({ ...row, total: 0, by_class: {} }));
+      await route.fulfill(json({ ...real, total: 0, removed: 0, by_class: {}, lines: [], by_hour: none(real.by_hour), by_day: none(real.by_day), by_weekday: none(real.by_weekday) }));
+    });
+    await page.reload();
+    await page.getByTestId("data-traffic-none").waitFor();
+    assert.match(await page.getByTestId("data-traffic-none").innerText(), /^No counting line is set up yet\./);
+    assert.equal(await page.getByTestId("data-traffic-by-hour").count(), 0, "no chart of nothing");
+    await page.unroute(trafficRoute);
     await page.unroute(profileRoute);
     await page.unroute(stopsRoute);
     await page.reload();
