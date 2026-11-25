@@ -10,7 +10,7 @@ TrafficPi counts vehicles, judges stop-sign behaviour and estimates speeds from 
 - **No enforcement.** It is not a certified speed-measurement device and a result must not be used as evidence against anyone; the pages and the README say so, and a change must not weaken that.
 - **No cloud service is required.** Video stays on the device.
 
-The [README](README.md) shows the architecture, and [docs/](docs/) has the rest: [dev-setup.md](docs/dev-setup.md) (how the parts fit, and why the toolchain is what it is), [security.md](docs/security.md), [speed-calibration.md](docs/speed-calibration.md) and [accuracy.md](docs/accuracy.md). Read what covers the part you want to change before you change it; if you think a design choice is wrong, say so in the issue.
+The [README](README.md) shows the architecture, and [docs/](docs/) has the rest: [how-it-works.md](docs/how-it-works.md) (every part of the backend, step by step, with the file that does it), [dev-setup.md](docs/dev-setup.md) (how the parts fit, and why the toolchain is what it is), [security.md](docs/security.md), [speed-calibration.md](docs/speed-calibration.md) and [accuracy.md](docs/accuracy.md). Read what covers the part you want to change before you change it; if you think a design choice is wrong, say so in the issue.
 
 ## You do not need the hardware for most work
 
