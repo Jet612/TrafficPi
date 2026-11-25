@@ -320,7 +320,7 @@ class DriftMonitor:
         self._closed = True
         self._wake.set()
         if self._thread is not None:
-            self._thread.join(timeout=10)
+            self._thread.join(timeout=2)  # a look in progress is thrown away
 
     # --- the checks -----------------------------------------------------------------------------
 

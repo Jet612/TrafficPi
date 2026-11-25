@@ -57,8 +57,8 @@ MAX_WAITING_FRAMES = 30  # two seconds at the clip's rate; beyond that frames ar
 GIVE_UP_AFTER_S = AFTER_S + 5.0  # wall-clock seconds: a clip is finished with what there is by then
 STALE_PART_S = 600.0  # a half-written file this old is a leftover
 # How long closing waits for the clips that are still to be written: systemd gives the whole service
-# twenty seconds to stop.
-CLOSE_WITHIN_S = 10.0
+# forty seconds to stop, and the camera may take fifteen of them.
+CLOSE_WITHIN_S = 8.0
 MAX_TO_WRITE = 20  # passes whose evidence waits for the writer; any more get none (some 80 MB)
 ENCODE_WITHIN_S = 60.0  # an ffmpeg that takes longer is stopped
 CLIP_NICENESS = "10"  # ffmpeg gives way to the camera loop, which has thirty frames a second to see

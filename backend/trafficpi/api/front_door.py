@@ -16,6 +16,8 @@ from __future__ import annotations
 import asyncio
 import ipaddress
 import json
+import socket
+import struct
 from collections.abc import Collection
 
 import h11
@@ -45,6 +47,8 @@ PROXY_HEADERS = ("cf-ray", "x-forwarded-for", "forwarded")
 MAX_REQUEST_HEAD = (
     32 * 1024
 )  # bytes of a request's first line and headers; real ones have 1 to 4 KB
+SENDING_STUCK_S = 30.0  # an answer of which nothing has been taken for this long is given up
+MAX_PER_ADDRESS = 64  # connections from one address at once (a browser has a dozen)
 REQUEST_WITHIN_S = 20.0  # a request that has not arrived whole by then is not waited for
 LOOK_EVERY_S = 5.0
 
@@ -153,6 +157,21 @@ async def _refuse(send: Send, host: str) -> None:
     await send({"type": "http.response.body", "body": body})
 
 
+# Where Linux keeps ``tcpi_bytes_acked`` in its ``struct tcp_info``: after 8 bytes, 24 numbers of 4
+# and two of 8 (the pacing rates).
+_BYTES_ACKED_AT = 120
+
+
+def _acknowledged(transport: asyncio.Transport) -> int | None:
+    """How many bytes the other end of a TCP connection has acknowledged; None if nobody can say."""
+    sock = transport.get_extra_info("socket")
+    try:
+        info = sock.getsockopt(socket.IPPROTO_TCP, socket.TCP_INFO, _BYTES_ACKED_AT + 8)
+        return int(struct.unpack_from("=Q", info, _BYTES_ACKED_AT)[0])
+    except (AttributeError, OSError, struct.error):  # not TCP, not Linux, or just closed
+        return None
+
+
 class PatientProtocol(H11Protocol):
     """HTTP with a limit on how long and how large a request may be before it is complete.
 
@@ -161,16 +180,25 @@ class PatientProtocol(H11Protocol):
     server is configured), and a connection whose request has not arrived whole within
     ``REQUEST_WITHIN_S`` is closed. Waiting between requests is uvicorn's own business (it closes an
     idle connection after a few seconds), and an answer may take as long as it likes: a video
-    stream never ends. A connection that became a WebSocket is no longer this protocol's.
+    stream never ends. But it has to be taken: when none of it has left for ``SENDING_STUCK_S``, the
+    reader is not slow but gone, and the connection is closed. One address may have
+    ``MAX_PER_ADDRESS`` connections; a proxy on this machine, through which everybody comes, as many
+    as it likes. A connection that became a WebSocket is no longer this protocol's.
     """
 
     _waiting_since: float | None = None  # loop time; None while no request is expected
+    _acked: int | None = None  # bytes of our answers the other end has had, when last looked at
+    _moving_since = 0.0  # loop time when there were last more of them
     _look: asyncio.TimerHandle | None = None
 
     def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
         """A connection: from now on its first request is waited for."""
         super().connection_made(transport)
-        self._waiting_since = self.loop.time()
+        self._waiting_since = self._moving_since = self.loop.time()
+        address = self.client[0] if self.client else ""
+        if not is_loopback(address) and self._from(address) > MAX_PER_ADDRESS:
+            transport.abort()
+            return
         self._look = self.loop.call_later(LOOK_EVERY_S, self._look_at_the_clock)
 
     def data_received(self, data: bytes) -> None:
@@ -189,6 +217,21 @@ class PatientProtocol(H11Protocol):
         if self.conn.their_state is h11.SEND_BODY:  # it has: it came along with the last one
             self._waiting_since = self.loop.time()
 
+    def _from(self, address: str) -> int:
+        """How many connections there are from an address, this one included."""
+        clients = (getattr(c, "client", None) for c in self.connections)
+        return sum(1 for client in clients if client and client[0] == address)
+
+    def _stuck(self) -> bool:
+        """Whether an answer waits to leave, and the other end has acknowledged none of it for a
+        while. What has left our own buffer says too little: the kernel takes a megabyte or two at a
+        time from it, which on a slow link is half a minute of reading."""
+        acknowledged = _acknowledged(self.transport)
+        if acknowledged is None or acknowledged != self._acked:
+            self._acked, self._moving_since = acknowledged, self.loop.time()
+        waiting = self.transport.get_write_buffer_size() > 0
+        return waiting and self.loop.time() - self._moving_since > SENDING_STUCK_S
+
     def connection_lost(self, exc: Exception | None) -> None:
         """The connection is gone, and the clock with it."""
         if self._look is not None:
@@ -199,7 +242,7 @@ class PatientProtocol(H11Protocol):
         if self not in self.connections:  # closed, or handed over to a WebSocket
             return
         waited = 0.0 if self._waiting_since is None else self.loop.time() - self._waiting_since
-        if waited > REQUEST_WITHIN_S:
+        if waited > REQUEST_WITHIN_S or self._stuck():
             self.transport.abort()  # not close: there may be bytes it will never take
             return
         self._look = self.loop.call_later(LOOK_EVERY_S, self._look_at_the_clock)

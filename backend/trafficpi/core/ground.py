@@ -499,8 +499,8 @@ def calibrate_rectangle(
 def calibration_for(
     corners: tuple[Point, ...], width_m: float, length_m: float
 ) -> GroundCalibration:
-    """:func:`calibrate_rectangle`, kept: working out how far the map can be believed takes a tenth
-    of a second, and the same rectangle is asked about again and again (every change of a
-    setting reloads the profile, every keystroke in the editor asks for a report). A rectangle
-    that cannot be calibrated raises each time and is not kept."""
+    """:func:`calibrate_rectangle`, kept: working out how far the map can be believed takes up to a
+    second, and the same rectangle is asked about again and again (every change of a setting
+    reloads the profile, every keystroke in the editor asks for a report). A rectangle that cannot
+    be calibrated raises each time and is not kept."""
     return calibrate_rectangle(corners, width_m, length_m)

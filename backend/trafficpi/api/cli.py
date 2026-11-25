@@ -178,7 +178,7 @@ def main(argv: list[str] | None = None) -> int:
         app,
         host=args.host,
         port=args.port,
-        log_level="info",
+        log_level="warning",  # at "info" it says each live socket's address, before any login
         access_log=False,
         server_header=False,
         # Our own setting decides whom to believe about the client address (see ApiSettings).

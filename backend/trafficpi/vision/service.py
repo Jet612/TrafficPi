@@ -69,6 +69,7 @@ TRAIL_RETRY_S = 5.0  # after a failed write, wait this long before trying again
 MAX_PENDING_HEALTH = 2_000  # minutes of health kept in memory while the database is away
 HEALTH_RETRY_S = 5.0
 HEALTH_KEEP_DAYS = 30  # how long a minute of health is kept
+CLEANUP_RETRY_S = 600.0
 TRAIL_CLEANUP_CHUNK = 2000  # trails deleted in one transaction
 TRAIL_CLEANUP_CHUNKS_PER_PASS = 5  # so that a big backlog never holds up the camera loop
 
@@ -404,6 +405,7 @@ class VisionService:
         self._given_evidence = evidence  # used whenever evidence is on, instead of making one
         self._evidence_settings = EvidenceSettings()
         self._evidence_waiting: deque[EvidenceFiles] = deque(maxlen=MAX_PENDING_WRITES)
+        self._retired: deque[EvidenceRecorder] = deque(maxlen=4)  # switched off, perhaps writing
         self._note_retry_at = 0.0  # time.monotonic(): do not note evidence before this
         self._note_tries = 0  # how often the oldest of it has been refused
         self.evidence_written = 0  # events whose picture or clip was written and noted since start
@@ -678,7 +680,7 @@ class VisionService:
                 and (not self._stops_paused or self._evidence.waiting)
             ):
                 self._evidence.feed(frame.timestamp_ns, frame.image, result.tracks)
-            if self._evidence is not None or self._evidence_waiting:
+            if self._evidence is not None or self._retired or self._evidence_waiting:
                 self._note_evidence()
 
             now = self._perf_counter()
@@ -876,7 +878,7 @@ class VisionService:
     def _finish_clean_up(self) -> None:
         """The service is stopping: let a deletion that is going on finish what it is at."""
         if self._cleaner is not None:
-            self._cleaner.join(timeout=3.0)
+            self._cleaner.join(timeout=1.0)
 
     # --- evidence ---------------------------------------------------------------------------
 
@@ -893,7 +895,7 @@ class VisionService:
             self._evidence = self._given_evidence or EvidenceRecorder(self._data_dir)
             log.info("keeping evidence of passes that need a look in %s", self._evidence.folder)
         elif not (settings.enabled and self._data_dir is not None) and self._evidence is not None:
-            self._finish_evidence()
+            self._retire_evidence()
             log.info("evidence is switched off")
 
     def _ask_for_evidence(self, event: StopEvent, event_id: int, at_ms: int) -> None:
@@ -942,8 +944,9 @@ class VisionService:
     def _note_evidence(self) -> None:
         """Note in the database where written evidence is. What the database does not take is kept
         and tried again as events are (``_write_events``): not at every frame, and not for ever."""
-        if self._evidence is not None:
-            self._evidence_waiting.extend(self._evidence.poll())
+        for recorder in (self._evidence, *self._retired):
+            if recorder is not None:
+                self._evidence_waiting.extend(recorder.poll())
         if time.monotonic() < self._note_retry_at:
             return
         while self._evidence_waiting:
@@ -964,6 +967,21 @@ class VisionService:
             self._note_tries = 0
             if done.snapshot or done.clip:
                 self.evidence_written += 1
+
+    def _retire_evidence(self) -> None:
+        """Evidence has been switched off: let the recorder write what it has been asked for, which
+        may take seconds, on a thread; the loop picks up what it wrote (:meth:`_note_evidence`)."""
+        recorder, self._evidence = self._evidence, None
+        if recorder is None:
+            return
+        self._retired.append(recorder)
+        self._dropped_by_finished += recorder.frames_dropped
+
+        def close() -> None:
+            recorder.close()
+            self._skipped_by_finished += recorder.skipped_for_space
+
+        threading.Thread(target=close, name="evidence-closing", daemon=True).start()
 
     def _finish_evidence(self) -> None:
         """Stop the recorder, writing what the frames in hand are enough for, and note it."""
@@ -1234,7 +1252,8 @@ class VisionService:
                     break
             else:  # more remain: carry on soon, instead of waiting for the next scheduled pass
                 self._next_trail_cleanup = time.monotonic() + 30.0
-        except Exception:
-            log.exception("could not delete old trails")
+        except Exception:  # a busy database, say: not only in six hours
+            self._next_trail_cleanup = time.monotonic() + CLEANUP_RETRY_S
+            log.exception("could not delete old trails; will try again")
         if removed:
             log.info("deleted %d trail(s) older than %d days", removed, self._keep_days)

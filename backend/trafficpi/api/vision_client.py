@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -10,6 +11,26 @@ import httpx
 
 class VisionUnavailable(Exception):
     """The vision service did not answer."""
+
+
+class Chunks:
+    """The bytes of an open stream. Closing it (:meth:`aclose`) closes the connection behind it,
+    also when nothing was ever read: a generator that was not started would not."""
+
+    def __init__(self, upstream: httpx.Response) -> None:
+        self._upstream = upstream
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        """The chunks as they come, until the stream ends or breaks off."""
+        try:
+            async for chunk in self._upstream.aiter_raw():
+                yield chunk
+        except httpx.HTTPError:
+            return
+
+    async def aclose(self) -> None:
+        """Hang up on the vision service."""
+        await self._upstream.aclose()
 
 
 class VisionClient:
@@ -72,32 +93,20 @@ class VisionClient:
             raise VisionUnavailable(f"vision service answered {response.status_code}")
         return response.content
 
-    async def open_preview(self) -> tuple[str, AsyncIterator[bytes]]:
+    async def open_preview(self) -> tuple[str, Chunks]:
         """Start the MJPEG stream: its content type and an iterator over the raw bytes."""
         request = self._client.build_request(
             "GET", "/preview.mjpg", timeout=httpx.Timeout(5.0, read=None)
         )
-        try:
-            upstream = await self._client.send(request, stream=True)
-        except httpx.HTTPError as exc:
+        try:  # (no limit on reading, because the stream never ends; but it has to begin)
+            upstream = await asyncio.wait_for(self._client.send(request, stream=True), 5.0)
+        except (httpx.HTTPError, TimeoutError) as exc:
             raise VisionUnavailable(str(exc)) from exc
         if upstream.status_code != 200:
             await upstream.aclose()
             raise VisionUnavailable(f"vision service answered {upstream.status_code}")
 
-        async def chunks() -> AsyncIterator[bytes]:
-            """The stream as it comes. It just ends when the vision service goes away, and the
-            connection is closed when the reader stops.
-            """
-            try:
-                async for chunk in upstream.aiter_raw():
-                    yield chunk
-            except httpx.HTTPError:
-                return
-            finally:
-                await upstream.aclose()
-
-        return upstream.headers.get("content-type", "multipart/x-mixed-replace"), chunks()
+        return upstream.headers.get("content-type", "multipart/x-mixed-replace"), Chunks(upstream)
 
     async def close(self) -> None:
         """Let go of the connections."""

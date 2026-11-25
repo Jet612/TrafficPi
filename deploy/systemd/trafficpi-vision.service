@@ -56,6 +56,8 @@ BindReadOnlyPaths=@INSTALL_DIR@
 BindPaths=@DATA_DIR@
 ReadWritePaths=@DATA_DIR@
 PrivateUsers=yes
+# Other ways to ask a more powerful program for something: Tailscale's daemon, D-Bus, the SSH agent.
+InaccessiblePaths=-/run/tailscale -/run/dbus -/run/ssh-unix-local
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes

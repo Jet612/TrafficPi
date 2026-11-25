@@ -110,7 +110,7 @@ def test_the_picture_is_an_image_that_the_browser_may_keep(
     answer = client.get(f"/api/stops/{event_id}/snapshot.jpg")
     assert answer.status_code == 200 and answer.content == PICTURE
     assert answer.headers["content-type"] == "image/jpeg"
-    assert answer.headers["cache-control"] == "private, max-age=86400"  # not no-store: it is kept
+    assert answer.headers["cache-control"] == "private, no-cache"  # kept, and asked about
     assert answer.headers["content-disposition"] == f'inline; filename="stop-{event_id}.jpg"'
 
 

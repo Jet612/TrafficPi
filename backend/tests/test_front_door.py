@@ -9,7 +9,7 @@ from collections.abc import Iterator
 
 import pytest
 import uvicorn
-from fastapi import FastAPI
+from fastapi import FastAPI, Response
 from fastapi.testclient import TestClient
 
 from trafficpi.api import front_door
@@ -112,6 +112,7 @@ def test_a_refused_name_is_not_repeated_at_length() -> None:
 def port(monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
     """A server with the real protocol, and little patience."""
     monkeypatch.setattr(front_door, "REQUEST_WITHIN_S", 0.6)
+    monkeypatch.setattr(front_door, "SENDING_STUCK_S", 0.6)
     monkeypatch.setattr(front_door, "LOOK_EVERY_S", 0.1)
     app = FastAPI()
 
@@ -123,6 +124,10 @@ def port(monkeypatch: pytest.MonkeyPatch) -> Iterator[int]:
     def slow() -> dict[str, bool]:
         time.sleep(1.5)
         return {"here": True}
+
+    @app.get("/big")
+    def big() -> Response:
+        return Response(b"x" * 20_000_000)
 
     @app.post("/echo")
     def echo(body: dict[str, int]) -> dict[str, int]:
@@ -214,6 +219,55 @@ def test_bytes_that_trickle_in_do_not_buy_more_time(port: int) -> None:
                 c.sendall(b"a: b\r\n")
                 time.sleep(0.1)
         assert time.monotonic() - began < 3.0
+
+
+def test_a_reader_that_takes_nothing_is_not_kept(port: int) -> None:
+    """Each holds its answer in memory, and thousands of them all of it."""
+    with socket.socket() as c:
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        c.connect(("127.0.0.1", port))
+        c.sendall(b"GET /big HTTP/1.1\r\nHost: x\r\n\r\n")
+        time.sleep(3.0)  # longer than there is patience for, and nothing is read
+        got = everything(c)
+        assert 0 < len(got) < 19_000_000  # what was on its way, and no more
+
+
+def test_a_reader_that_is_only_slow_gets_it_all(port: int) -> None:
+    with socket.socket() as c:
+        c.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 65536)
+        c.connect(("127.0.0.1", port))
+        c.sendall(b"GET /big HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        c.settimeout(5)
+        got = 0
+        began = time.monotonic()
+        while part := c.recv(60_000):
+            got += len(part)
+            time.sleep(0.005)  # some megabytes a second: the kernel takes one or two at a time
+        assert got > 20_000_000 and time.monotonic() - began > 1.0  # longer than that patience
+
+
+def test_one_address_has_only_so_many_connections(
+    port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(front_door, "is_loopback", lambda _address: False)
+    monkeypatch.setattr(front_door, "MAX_PER_ADDRESS", 5)
+    monkeypatch.setattr(front_door, "REQUEST_WITHIN_S", 30.0)
+    open_ones = [socket.create_connection(("127.0.0.1", port)) for _ in range(9)]
+    try:
+        time.sleep(0.3)
+        kept = 0
+        for c in open_ones:
+            c.settimeout(0.2)
+            try:
+                kept += 0 if c.recv(1) == b"" else 1
+            except TimeoutError:
+                kept += 1  # still open, and nothing said
+            except ConnectionResetError:
+                pass
+        assert kept == 5
+    finally:
+        for c in open_ones:
+            c.close()
 
 
 def test_a_slow_answer_and_a_kept_connection_are_left_alone(port: int) -> None:

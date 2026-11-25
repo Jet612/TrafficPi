@@ -9,11 +9,12 @@ import pytest
 
 from tests.fakes import ScriptedDetector, ScriptedSource, car_crossing
 from trafficpi.core.clock import WallClock
+from trafficpi.core.evidence_settings import EvidenceSettings
 from trafficpi.core.types import Detection
 from trafficpi.db import create_db_engine, upgrade_to_head
 from trafficpi.db.store import Store, open_store
 from trafficpi.vision import evidence as evidence_module
-from trafficpi.vision.evidence import EvidenceFiles
+from trafficpi.vision.evidence import EvidenceFiles, EvidenceRecorder
 from trafficpi.vision.rules import CountEvent
 from trafficpi.vision.service import (
     LOOP_BUSY_TIMEOUT_MS,
@@ -491,3 +492,41 @@ def test_the_frame_rate_is_not_inflated_by_uneven_arrival_times(store: Store) ->
     service = VisionService(source, ScriptedDetector(source), store, perf_counter=perf_counter)
     service.run(StopRequest())
     assert service.live.snapshot()["fps"] == pytest.approx(30.3, abs=1.5)
+
+
+def test_switching_evidence_off_does_not_hold_the_loop_up_and_loses_nothing(
+    tmp_path: Path,
+) -> None:
+    store = open_store(tmp_path)
+
+    class Slow(EvidenceRecorder):
+        def close(self) -> None:
+            time.sleep(0.5)
+            with self._lock:
+                self._finished.append(EvidenceFiles(7, "evidence/x.jpg", None))
+
+    noted: list[int] = []
+    store.attach_evidence = lambda event_id, *_: bool(noted.append(event_id))  # type: ignore[method-assign]
+    holder: list[VisionService] = []
+
+    def at_frame(i: int) -> None:
+        time.sleep(0.01)
+        if i == 5:
+            store.set_evidence_settings(EvidenceSettings(enabled=False))
+            holder[0].request_reload()
+
+    source = ScriptedSource([[] for _ in range(120)], on_read=at_frame)
+    recorder = Slow(tmp_path, min_free_bytes=0)
+    service = VisionService(
+        source, ScriptedDetector(source), store, data_dir=tmp_path, evidence=recorder
+    )
+    holder.append(service)
+    started = time.monotonic()
+    service.run(StopRequest(), max_frames=40)  # 40 frames in 0.4 s, while it closes for 0.5 s
+    assert time.monotonic() - started < 3 and service._evidence is None
+    deadline = time.monotonic() + 5
+    while not noted and time.monotonic() < deadline:
+        service._note_evidence()
+        time.sleep(0.02)
+    assert noted == [7]
+    store.close()

@@ -611,3 +611,29 @@ def test_a_process_that_hides_its_files_is_still_found_by_its_locks(
         process.kill()
         process.wait()
     assert REAL_HOLDERS_OF(tmp_path / "trafficpi.db") == []
+
+
+def test_a_backup_is_whole_on_the_disk_before_it_has_its_name(
+    tmp_path: Path, data: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    synced: list[tuple[str, int]] = []
+    real = os.fsync
+
+    def look(descriptor: int) -> None:
+        path = Path(f"/proc/self/fd/{descriptor}").readlink()
+        synced.append((path.name, path.stat().st_size))
+        real(descriptor)
+
+    monkeypatch.setattr(os, "fsync", look)
+    made = backup.create_backup(data, tmp_path / "out", now=NOW)
+    assert synced[0] == (f".{made.name}.partial", made.stat().st_size)  # all of it, not most
+    assert synced[1][0] == "out"  # and the folder's list of names
+
+
+def test_a_database_that_is_a_link_to_another_is_not_backed_up(tmp_path: Path, data: Path) -> None:
+    """The web service may write to the data directory; the backup may read more than it."""
+    elsewhere = tmp_path / "elsewhere.db"
+    (data / "trafficpi.db").rename(elsewhere)
+    (data / "trafficpi.db").symlink_to(elsewhere)
+    with pytest.raises(backup.BackupError, match="no database"):
+        backup.create_backup(data, tmp_path / "out")

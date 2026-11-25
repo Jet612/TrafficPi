@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import random
 import subprocess
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -163,19 +164,33 @@ class SystemSample:
 
 
 class SystemSampler:
-    """Samples CPU, memory and temperature. Each ``sample`` covers the time since the last."""
+    """Samples CPU, memory and temperature. Each ``sample`` covers the time since the last.
+
+    The throttle flags come from a program (``vcgencmd``), which takes 15 to 70 ms to start: it runs
+    on a thread, and a sample has the flags as of the one before. The camera loop samples.
+    """
 
     def __init__(self) -> None:
         self._process = psutil.Process()
         self._process.cpu_percent(None)  # the first call only starts the measurement
         psutil.cpu_percent(None)
+        self._throttled = read_throttled()
+        self._reader: threading.Thread | None = None
+
+    def _read_throttled(self) -> None:
+        self._throttled = read_throttled()
 
     def sample(self) -> SystemSample:
         """Take a reading now. It starts ``vcgencmd``, so it is not for every frame."""
+        if self._reader is None or not self._reader.is_alive():  # (one that hangs is left to hang)
+            self._reader = threading.Thread(
+                target=self._read_throttled, name="throttle-flags", daemon=True
+            )
+            self._reader.start()
         return SystemSample(
             process_cores=self._process.cpu_percent(None) / 100,
             total_percent=psutil.cpu_percent(None),
             rss_mb=self._process.memory_info().rss / 1e6,
             soc_temp_c=soc_temperature_c(),
-            throttled=read_throttled(),
+            throttled=self._throttled,
         )

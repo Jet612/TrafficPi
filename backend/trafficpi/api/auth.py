@@ -99,6 +99,7 @@ class Session(NamedTuple):
 
     username: str
     stamp: str  # the password fingerprint (:func:`password_stamp`) the session was made with
+    id: str = ""  # tells one token from another, where that matters (a known browser's limit)
 
 
 class SessionSigner:
@@ -111,9 +112,9 @@ class SessionSigner:
         self._serializer = URLSafeTimedSerializer(secret, salt=salt)
         self.max_age_s = max_age_s
 
-    def issue(self, username: str, stamp: str) -> str:
+    def issue(self, username: str, stamp: str, *, id: str = "") -> str:
         """A token for a session that begins now."""
-        return self._serializer.dumps({"u": username, "s": stamp})
+        return self._serializer.dumps({"u": username, "s": stamp} | ({"i": id} if id else {}))
 
     def read(self, token: str | None) -> Session | None:
         """The session in a valid, unexpired token, else None."""
@@ -128,7 +129,8 @@ class SessionSigner:
         username, stamp = data.get("u"), data.get("s")
         if not isinstance(username, str) or not isinstance(stamp, str):
             return None
-        return Session(username, stamp)
+        found = data.get("i", "")
+        return Session(username, stamp, found if isinstance(found, str) else "")
 
 
 class LoginThrottle:

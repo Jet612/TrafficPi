@@ -816,3 +816,33 @@ def test_a_name_that_is_not_the_pis_is_refused_before_anything_else(app: FastAPI
     evil = {"host": "evil.example", "origin": "http://evil.example"}
     assert client.post("/api/auth/login", json=LOGIN, headers=evil).status_code == 421
     assert client.get("/api/health", headers=evil).status_code == 421
+
+
+def test_a_known_browsers_limit_cannot_be_had_again_by_writing_its_cookie_differently(
+    app: FastAPI,
+) -> None:
+    """Base64 ignores what does not belong to it: the same cookie verifies in many spellings."""
+    owner = from_address(app, "192.168.1.20")
+    response = owner.post("/api/auth/login", json=LOGIN)
+    (kept,) = [c for c in response.headers.get_list("set-cookie") if c.startswith("trafficpi_dev")]
+    token = kept.split(";")[0].split("=", 1)[1]
+    head, rest = token[:4], token[4:]
+    wrong = {**LOGIN, "password": "not the password"}
+    answers = []
+    for n in range(12):
+        guess = from_address(app, f"203.0.113.{n}")
+        guess.cookies.set("trafficpi_device", head + "!" * n + rest, path="/api/auth/login")
+        answers.append(guess.post("/api/auth/login", json=wrong).status_code)
+    assert answers.count(401) <= 8 + 1 and 429 in answers
+
+
+def test_an_origin_that_cannot_be_read_is_another_site(logged_in: TestClient) -> None:
+    for origin in ("http://[", "http://[::1", "null"):
+        refused = logged_in.post("/api/auth/logout", headers={"origin": origin})
+        assert refused.status_code == 403
+
+
+def test_a_recipient_no_database_could_know_is_refused(logged_in: TestClient) -> None:
+    huge = "/api/mail/recipients/99999999999999999999"
+    assert logged_in.delete(huge).status_code == 422
+    assert logged_in.post(huge + "/test").status_code == 422

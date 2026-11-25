@@ -11,9 +11,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Path, Request
 from fastapi.responses import JSONResponse
 
 from trafficpi.api.schemas import (
@@ -47,6 +47,8 @@ if TYPE_CHECKING:
 log = logging.getLogger("trafficpi.api")
 
 RECENT_MAILS = 7  # how many scheduled mails the state lists
+
+RecipientId = Annotated[int, Path(ge=0, le=2**63 - 1)]  # what SQLite can look up
 
 
 def make_mailer(settings: ApiSettings) -> Mailer:
@@ -138,7 +140,7 @@ def build_router(
         return _state(ctx)
 
     @router.delete("/recipients/{recipient_id}", response_model=MailState)
-    def remove_recipient(recipient_id: int, request: Request) -> MailState:
+    def remove_recipient(recipient_id: RecipientId, request: Request) -> MailState:
         """Take a recipient off the list; a 404 if there is no such recipient."""
         ctx = ctx_of(request)
         if not ctx.mail.remove_recipient(recipient_id):
@@ -146,7 +148,7 @@ def build_router(
         return _state(ctx)
 
     @router.post("/recipients/{recipient_id}/test", response_model=MailTestResult)
-    def send_test(recipient_id: int, request: Request) -> MailTestResult | JSONResponse:
+    def send_test(recipient_id: RecipientId, request: Request) -> MailTestResult | JSONResponse:
         """Send a test mail to one recipient now, and wait for what becomes of it. Tests that come
         too fast are a 429 that says when to try again.
         """

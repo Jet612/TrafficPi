@@ -90,7 +90,7 @@ def create_backup(
     """Write a backup of ``data_dir`` into ``to_dir`` (default: ``backups`` inside it); returns
     its path. ``keep`` limits how many backups stay in the folder, oldest going first."""
     database = data_dir / DATABASE
-    if not database.is_file():
+    if database.is_symlink() or not database.is_file():  # (a link could lead to anyone's file)
         raise BackupError(f"no database in {data_dir}: there is nothing to back up")
     to_dir = to_dir if to_dir is not None else data_dir / "backups"
     ensure_private_dir(to_dir)
@@ -129,14 +129,23 @@ def create_backup(
                             path,
                             f"{EVIDENCE}/{path.relative_to(evidence_dir(data_dir)).as_posix()}",
                         )
-                file.flush()
-                os.fsync(file.fileno())  # on the disk before it has the name of a backup
+            _onto_the_disk(partial)  # before it has the name of a backup
             partial.replace(final)
+            _onto_the_disk(to_dir)
     finally:
         partial.unlink(missing_ok=True)
     if keep is not None and keep > 0:
         _prune(to_dir, keep)
     return final
+
+
+def _onto_the_disk(path: Path) -> None:
+    """Wait until a file, or a folder's list of names, is on the disk and not only in memory."""
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
 
 
 def _copy_database(source: Path, target: Path, *, config_only: bool) -> None:

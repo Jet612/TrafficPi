@@ -91,7 +91,7 @@ A car drives along the street and through a stop sign. This is everything that h
 | 7 | Car 17 crosses a counting line: that is an event | `vision/rules/counting.py`, `CountingRule` |
 | 8 | Car 17 crosses the stop line: did it stop? That is another event | `vision/rules/stop_sign.py`, `StopSignRule` |
 | 9 | The events go into the database | `db/store.py`, `record_count` and `record_stop` |
-| 10 | If the car did not stop, a picture and a nine-second clip are written to disk | `vision/evidence.py`, `EvidenceRecorder` |
+| 10 | If the car did not stop (or it cannot be told), a picture and a nine-second clip are written to disk | `vision/evidence.py`, `EvidenceRecorder` |
 | 11 | The box around the car is shown to whoever is watching | `vision/service.py`, `LiveState`, then `vision/server.py` |
 | 12 | When the car has gone, the path it took is saved | `vision/trails.py`, `TrailRecorder` |
 
@@ -163,7 +163,7 @@ backend/trafficpi/
     └── admin.py  backup.py the command `trafficpi-admin`
 ```
 
-One rule keeps it tidy: **`core` knows nobody, `vision` and `db` know `core`, and `api` knows them all.** The rules in `vision/rules/` know nothing of cameras or databases, so a recorded drive can be put through them in a test.
+One rule keeps it tidy: **`core` knows nobody, and `api` knows them all.** (Between them it is less strict: `db` knows the events that `vision` makes, because it stores them, and `vision` knows the store.) The rules in `vision/rules/` know nothing of cameras or databases, so a recorded drive can be put through them in a test.
 
 ## 5. Starting the vision service
 
@@ -206,7 +206,7 @@ This is the heart: `VisionService._loop` in `vision/service.py`. Every frame goe
 Three promises shape this code:
 
 - **It must keep up.** The camera gives a frame every 33 milliseconds. Finding the objects takes about 27 of them, nearly all spent waiting for the chip. So nothing slow may happen in the loop. Writing clips, checking for drift, deleting old files and talking to browsers each have a thread of their own. Even judging a stop was rewritten because it once took a whole second after a two-minute wait.
-- **It must survive.** Nearly every step is wrapped so that a failure is logged and the loop goes on. A database that is locked, a settings value that makes no sense, a disk that is full: none of them stops the counting. (A write on the loop waits at most a quarter of a second for another program's, and is then kept for later.)
+- **It must survive.** Everything that touches the disk, the database, the settings or the evidence is wrapped so that a failure is logged and the loop goes on. (A fault in the detector or the tracker themselves ends the program, and systemd starts it again.) A database that is locked, a settings value that makes no sense, a disk that is full: none of them stops the counting. (A write on the loop waits at most a quarter of a second for another program's, and is then kept for later.)
 - **It must be honest about time.** If a frame is missed, the next one simply carries a later timestamp, and the maths uses that. Nothing assumes "a thirtieth of a second has passed".
 
 If the camera fails (`source.read()` raises, or nothing comes for five seconds), the loop reports it, closes the camera, waits five seconds and opens it again. Closing has a time limit of its own, ten seconds, because the camera library has been seen to hang there for ever.
@@ -252,7 +252,7 @@ That is `box_to_source`. Boxes that end up wholly in the grey are dropped.
 
 The answer is a list for each of the 80 classes, and in it rows of `[top, left, bottom, right, score]`. `parse_nms_output` keeps the six classes that matter and the rows that score at least a threshold.
 
-**Why a low threshold?** The service keeps detections down to 0.1, far less than "sure". A car half hidden behind a pole may only score 0.2, and the tracker can use that to keep hold of a car it already knows. It never *starts* a track from one (chapter 10).
+**Why a low threshold?** The service keeps detections down to 0.25, far less than "sure". A car half hidden behind a pole may only score 0.3, and the tracker can use that to keep hold of a car it already knows. It never *starts* a track from one (chapter 10).
 
 ### 8.3 Two things that are done on purpose
 
@@ -300,7 +300,7 @@ Every frame (`ByteTracker.update`):
 
 1. Predict every track forward to now.
 2. Throw out duplicates: if a box overlaps a better one by more than 0.7, it is the same vehicle seen twice (say, as a car *and* as a truck).
-3. Split the detections into **sure** (score at least 0.45 with the usual model) and **weak** (0.1 to that).
+3. Split the detections into **sure** (score at least 0.45 with the usual model) and **weak** (0.25 to that; the tracker itself would take them down to 0.1).
 4. **Pass 1:** match the sure ones to all the tracks, choosing the pairing with the best total overlap (`linear_sum_assignment`, the "Hungarian" method). An overlap under 0.2 is no match.
 5. **Pass 2:** match the weak ones to the tracks that are left *and were seen in the frame before*. An overlap under 0.4 is no match. This is the "Byte" idea: a weak detection is not good enough to start a track, but it is good enough to keep one.
 6. A track that matched is updated. One that did not is **lost**, and dropped after one second without a match (a track that was never confirmed is dropped at once).
@@ -414,7 +414,7 @@ Paths are kept for a year unless you say otherwise. People's paths are not kept 
 
 ## 16. Evidence: the picture and the clip
 
-When a vehicle rolls through or does not stop, you want to see it. But by the time you know, the interesting seconds are over. So the last twelve seconds are always in memory (`vision/evidence.py`):
+When a vehicle rolls through or does not stop, or it cannot be told, you want to see it. But by the time you know, the interesting seconds are over. So the last twelve seconds are always in memory (`vision/evidence.py`):
 
 1. The loop **feeds** every other frame to the `EvidenceRecorder`. That only puts it in a small queue. While no stop sign is set up, or stops are not being judged, nothing is fed.
 2. The **`evidence` thread** squeezes each frame into a JPEG of some 20 to 40 kilobytes and puts it in the `FrameRing`, which forgets what is older than twelve seconds.
@@ -474,7 +474,7 @@ It is one SQLite file, `trafficpi.db`. The tables (`db/models.py`):
 
 **Times** are always UTC: milliseconds since 1970 for events, whole seconds for minutes. The camera's time zone is only used when something is shown.
 
-**Two programs, one file.** SQLite's WAL mode ("write-ahead log") lets one write while others read. A writer that finds another writing waits up to five seconds (`busy_timeout`).
+**Two programs, one file.** SQLite's WAL mode ("write-ahead log") lets one write while others read. A writer that finds another writing waits: the API up to five seconds, the camera loop a quarter of one (`busy_timeout`).
 
 **Migrations.** When a new version needs another table, a small script in `db/migrations/versions/` adds it. Both programs check at start, and take turns with a lock file so that they do not both try.
 
@@ -486,7 +486,7 @@ It is one SQLite file, `trafficpi.db`. The tables (`db/models.py`):
 
 ## 20. The profile and the settings
 
-**The profile** is one JSON document: lines, zones, stop signs, the road's calibration. `core/profile.py` describes it with *pydantic* models, which check it: points inside the picture, outlines that do not cross themselves, names that are unique, a rectangle that could really be one on a road. The dashboard's TypeScript types are generated from the same models, so the two cannot disagree.
+**The profile** is one JSON document: lines, zones, stop signs, the road's calibration. `core/profile.py` describes it with *pydantic* models, which check it: points inside the picture, outlines that do not cross themselves, ids that are unique, a rectangle that could really be one on a road. The dashboard's TypeScript types are generated from the same models, so the two cannot disagree.
 
 `vision/profile.py` then **compiles** it into the objects the engine uses: `CountingLine`, `StopSign`, `DetectionFilter`, `GroundCalibration`.
 
@@ -548,10 +548,11 @@ There is no list of sessions on the server. The cookie itself is the session.
 | `/api/export/*.csv` | `api/export.py` | every event as a spreadsheet, however far back, a page of 2,000 at a time, so that it never has to fit in memory. (The sums of the Data page stop at a year.) A cell that a spreadsheet would take for a formula gets an apostrophe |
 | `/api/events` | `app.py` | the newest events |
 | `/api/stops...` | `app.py` | passes to review, saying "false alarm", and their pictures and clips |
-| `/api/trails...` | `api/trail_views.py` | a day by the hour, and the paths themselves (an even sample of at most 5,000, with the true total) |
+| `/api/trails...` | `api/trail_views.py` | a day by the hour, and the paths themselves (an even sample, 5,000 of them unless more are asked for, with the true total) |
 | `/api/profile...` | `app.py` | the profile and its reference picture. Saving says which version the page started from (`base_version`), and gets a 409 if another page has saved since |
 | `/api/calibration/report` | `api/calibration_routes.py` | how good a road rectangle is, as you draw it |
 | `/api/stops/hours` | `api/stop_hours_routes.py` | when stops are judged |
+| `/api/auth/me` | `app.py` | who is logged in, and whether this viewer may have the live video |
 | `/api/settings` | `app.py` | the settings page |
 | `/api/status`, `/api/system/history` | `api/machine.py`, `api/system_history.py` | the System page: how the Pi is, and how it has been |
 | `/api/mail...` | `api/mail_routes.py` | the daily email |
@@ -611,6 +612,9 @@ Each **`tick`** does the same five things (`MailService._tick`):
 | `watchdog-heartbeat` | tells systemd we live | reads one number, and `LiveState` for the status line |
 | `calibration` | works out a new road map; only while it is needed | the loop picks the answer up when it reloads |
 | `camera-stop` | stops the camera, with a time limit; only while it is needed | |
+| `throttle-flags` | asks `vcgencmd` whether the Pi is slowing itself down, every 5 s | one number |
+| `evidence-closing` | lets a recorder that was switched off finish; only while it is needed | the recorder's own lock |
+| a timer for each clip | stops an `ffmpeg` that takes over a minute | |
 | `end-streams` | ends the viewers' streams when a stop is asked for | |
 | native threads | the camera's and the chip's own libraries | |
 
@@ -628,7 +632,7 @@ Each **`tick`** does the same five things (`MailService._tick`):
 |---|---|
 | The camera gives no frame for 5 s | reports it, closes the camera, opens it again every 5 s; ends the program after 5 minutes so that systemd starts it afresh |
 | The camera hangs while being closed | gives up after 10 s and ends the program |
-| The loop hangs anywhere | the heartbeat stops, the log says where it is stuck, systemd restarts it after 60 s |
+| The loop hangs anywhere | the heartbeat stops, the log says where it is stuck, systemd restarts it within a minute and a half (30 s until it counts as stuck, and then 60) |
 | The whole Pi hangs | its hardware watchdog resets it |
 | The database is busy or away | a write gives up after a quarter of a second; events, trails, health and the names of evidence wait in bounded queues and are tried again every 5 s |
 | One event cannot be stored at all | it is given up after five tries, with an error; `/health` counts it in `events_lost`, and so are events that no longer fit in the queue |
@@ -662,7 +666,7 @@ Everything the programs say goes to the journal: `journalctl -u trafficpi-vision
 | You want to | Start here | And do not forget |
 |---|---|---|
 | change what counts as a stop | `vision/rules/stop_sign.py`, `_judge` | `tests/test_stop_sign.py` has drives to test with |
-| add a rule | a class with `update` and `forget` like `CountingRule`; add it in `VisionService._apply` | an event class with the details, and how `Store` keeps it |
+| add a rule | a class with `update` and `forget` like `CountingRule`; add it in `VisionService._apply` | an event class with the details; `_loop` passes on only `CountEvent` and `StopEvent`, so name yours there and in `_write_events`; a method of `Store` that keeps it; a line in `EventOut` and the page that shows it |
 | add something to draw in the editor | `core/profile.py` | raise `schema_version`, then `scripts/gen_api_types.sh` |
 | add a setting | `core/*_settings.py`, `Store`, `schemas.Settings`, `app.py` | read it leniently, and reload it in `VisionService` |
 | add an address to the API | `api/app.py`, with its answer in `api/schemas.py` | `user: User`, or it is open to everybody; `scripts/gen_api_types.sh` |

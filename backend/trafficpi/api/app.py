@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 import asyncio
-import hashlib
 import ipaddress
 import logging
+import secrets
 import shutil
 import threading
 import time
@@ -133,7 +133,9 @@ SESSION_RECHECK_S = 15.0
 EVENTS_COUNTED_EVERY_S = 30.0
 MAX_SOCKETS = 32  # live sockets at once
 MAX_PREVIEWS = 12  # streams of the camera at once: each takes 2 Mbit/s, and a thread now and then
-EVIDENCE_CACHE = "private, max-age=86400"  # a picture or a clip is never changed once it is written
+# A picture or a clip is never changed once it is written, so a browser may keep it; but it asks
+# each time whether it may still show it, which after a logout it may not.
+EVIDENCE_CACHE = "private, no-cache"
 SECURITY_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -272,7 +274,10 @@ def _same_origin(origin: str | None, host: str | None, allowed: tuple[str, ...] 
     """Whether a request's Origin (if it sent one) is this very site, or one that is allowed."""
     if origin is None or normalize_origin(origin) in allowed:
         return True
-    return host is not None and urlparse(origin).netloc == host
+    try:
+        return host is not None and urlparse(origin).netloc == host
+    except ValueError:  # "http://[": no site's
+        return False
 
 
 def _error_path(location: tuple[str | int, ...]) -> tuple[str | int, ...]:
@@ -543,10 +548,12 @@ def create_app(
             token is not None
             and device is not None
             and user is not None
+            and device.id
             and device.username == user.username
             and device.stamp == password_stamp(user.password_hash)
         ):
-            return (f"device:{hashlib.sha256(token.encode()).hexdigest()[:16]}",)
+            # By the id inside the token: the token itself can be written in many ways that verify.
+            return (f"device:{device.id}",)
         return (f"ip:{_limited_as(address)}", f"user:{username}")
 
     @app.post("/api/auth/login", status_code=204)
@@ -626,7 +633,9 @@ def create_app(
         )
         response.set_cookie(
             DEVICE_COOKIE,
-            ctx.devices.issue(user.username, password_stamp(password_hash)),
+            ctx.devices.issue(
+                user.username, password_stamp(password_hash), id=secrets.token_urlsafe(12)
+            ),
             max_age=DEVICE_MAX_AGE_S,
             httponly=True,
             samesite="strict",
@@ -1240,7 +1249,7 @@ def create_app(
 
         async def done() -> None:
             ctx.previews -= 1
-            await chunks.aclose()  # type: ignore[attr-defined]
+            await chunks.aclose()
 
         return _Viewing(while_allowed(), media_type=content_type, done=done)
 

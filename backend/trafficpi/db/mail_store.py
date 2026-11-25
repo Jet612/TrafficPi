@@ -146,14 +146,17 @@ class MailStore:
         """Keep the schedule. Switching the email on is noted (``enabled_since``): a mail is never
         sent for a scheduled time that came before it was switched on."""
         was_on = self._store.get_setting(ENABLED_KEY, False) is True
-        self._store.set_setting(TIME_KEY, schedule.time)
-        self._store.set_setting(DAYS_KEY, list(schedule.days))
-        self._store.set_setting(SENDER_NAME_KEY, schedule.sender_name)
-        self._store.set_setting(SENDER_ADDRESS_KEY, schedule.sender_address)
-        self._store.set_setting(LINK_KEY, schedule.link_url)
+        values = {
+            TIME_KEY: schedule.time,
+            DAYS_KEY: list(schedule.days),
+            SENDER_NAME_KEY: schedule.sender_name,
+            SENDER_ADDRESS_KEY: schedule.sender_address,
+            LINK_KEY: schedule.link_url,
+            ENABLED_KEY: schedule.enabled,
+        }
         if schedule.enabled and not was_on:
-            self._store.set_setting(ENABLED_SINCE_KEY, now_ms)
-        self._store.set_setting(ENABLED_KEY, schedule.enabled)
+            values[ENABLED_SINCE_KEY] = now_ms
+        self._store.set_settings(values)  # together: a look at the mail sees all of it or none
 
     def enabled_since(self) -> int:
         """When the email was last switched on, in ms; 0 if it never was."""
