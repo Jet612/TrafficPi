@@ -26,7 +26,7 @@ export function StopHoursNote({ className }: { className?: string }) {
         {chip.text}
         <span className="sr-only">. {chip.title}</span>
       </span>
-      <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+      <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
         Change hours
       </Link>
     </p>

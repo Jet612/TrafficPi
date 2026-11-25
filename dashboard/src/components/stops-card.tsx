@@ -15,7 +15,7 @@ import { METRIC_SIZE } from "@/components/ui/stat";
 import { Segmented } from "@/components/ui/segmented";
 import { StatusBadge } from "@/components/ui/status";
 import { useStats } from "@/components/stats-provider";
-import { ApiError, api } from "@/lib/api";
+import { api, failureText } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { classSingular } from "@/lib/classes";
 import { OUTCOME_COLOR } from "@/lib/data";
@@ -98,9 +98,9 @@ export function StopsCard() {
   const now = useNow(60_000); // 0 until the browser has the time: nothing is asked before that
   const { fromMs, toMs } = useMemo(() => periodRange(period, now), [period, now]);
 
-  const profile = useRequest("profile", (signal) => api.profile(signal));
+  const profile = useRequest("profile", (signal) => api.profile(signal), { refreshMs: 60_000 });
   const signs = profile.data?.profile.stop_signs ?? [];
-  const settings = useRequest("settings", (signal) => api.settings(signal));
+  const settings = useRequest("settings", (signal) => api.settings(signal), { refreshMs: 60_000 });
   const units = settings.data?.units ?? "mph";
 
   const summary = useRequest(
@@ -146,7 +146,7 @@ export function StopsCard() {
   const answer = listKey === null ? EMPTY_LIST : (list.data ?? EMPTY_LIST);
   const latest = useMemo(() => listedPasses(answer.rows, answer.askedAt, answers, keptHere, answer.limit), [answer, answers, keptHere]);
   const heldRows = held !== null && held.view === view && !stale ? held.rows : null;
-  const { rows, fresh } = useMemo(() => holdOrder(heldRows, latest), [heldRows, latest]);
+  const { rows, fresh } = useMemo(() => holdOrder(heldRows, latest, answers), [heldRows, latest, answers]);
   const more = answer.rows.length >= answer.limit || limit > answer.limit;
 
   const hold = () => {
@@ -194,7 +194,7 @@ export function StopsCard() {
       summary.refresh();
       list.refresh();
     } catch (error) {
-      setProblem(error instanceof ApiError ? error.message : "Could not save that.");
+      setProblem(failureText(error, "Could not save that."));
     } finally {
       setReviewing((current) => {
         const next = new Set(current);
@@ -244,7 +244,7 @@ export function StopsCard() {
         {nothingEver ? (
           <p className="max-w-2xl py-6 text-sm text-ink-2">
             No stop sign is set up yet.{" "}
-            <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+            <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
               Add one on the Setup page
             </Link>{" "}
             to see whether vehicles stop before its line.
@@ -359,7 +359,7 @@ export function StopsCard() {
                 <ImageOff className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 <span>
                   No picture or clip is kept of {passesOf(unkept)} (switched off in Setup).{" "}
-                  <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+                  <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
                     Change in Setup
                   </Link>
                 </span>

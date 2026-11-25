@@ -42,7 +42,7 @@ export function MailSummary() {
           </h2>
           <StatusBadge level={status.level}>{status.short}</StatusBadge>
           <StaleNote error={error} updatedAt={updatedAt} />
-          <Link href="/setup/" className="ml-auto text-sm font-medium text-accent underline underline-offset-2">
+          <Link prefetch={false} href="/setup/" className="ml-auto text-sm font-medium text-accent underline underline-offset-2">
             Daily email settings
           </Link>
         </div>

@@ -37,7 +37,7 @@ export function DataPage() {
   const [pickedSign, setPickedSign] = useState("all");
   const days = periodDays(period);
 
-  const profile = useRequest("profile", (signal) => api.profile(signal));
+  const profile = useRequest("profile", (signal) => api.profile(signal), { refreshMs: 60_000 });
   const signs = profile.data?.profile.stop_signs ?? [];
   const sign = signs.some((one) => one.id === pickedSign) ? pickedSign : "all"; // a sign that was deleted since is not asked about
 
@@ -106,7 +106,7 @@ export function DataPage() {
             <CardBody>
               <p className="max-w-2xl py-2 text-sm text-ink-2">
                 No stop sign is set up yet.{" "}
-                <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+                <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
                   Add one on the Setup page
                 </Link>{" "}
                 to see whether vehicles stop before its line, and when.

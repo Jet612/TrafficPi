@@ -198,7 +198,7 @@ export function hourRange(hour: number): string {
 
 /** 460.4 -> "460 MB"; 1536 -> "1.5 GB": a thousand to the gigabyte, as the server and the disk count. */
 export function formatMegabytes(mb: number): string {
-  return mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`;
+  return Math.round(mb) >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
 /** A number that is a percentage already, as text: "12%". */

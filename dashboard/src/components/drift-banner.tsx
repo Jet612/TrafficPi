@@ -26,7 +26,7 @@ export function DriftBanner() {
           <p className="mt-1 text-ink-2">
             Counts and stop-sign results made while the view is off may be wrong. If you moved the camera on purpose, check the lines
             and zones on the{" "}
-            <Link href="/setup/" className="font-medium text-ink underline underline-offset-2">
+            <Link prefetch={false} href="/setup/" className="font-medium text-ink underline underline-offset-2">
               Setup page
             </Link>{" "}
             and choose &ldquo;Replace the saved picture&rdquo;. If not, put the camera back.

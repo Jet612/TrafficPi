@@ -69,7 +69,7 @@ function NothingCounted({ lines, busy }: { lines: number; busy: boolean }) {
           ) : (
             <>
               No counting line is set up yet.{" "}
-              <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+              <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
                 Add one on the Setup page
               </Link>{" "}
               to see how many vehicles pass, when, and which kinds.

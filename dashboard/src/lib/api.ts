@@ -112,12 +112,37 @@ async function request<T>(
   signal?: AbortSignal,
   timeoutMs = TIMEOUT_MS,
 ): Promise<T> {
-  const timeout = AbortSignal.timeout(timeoutMs);
+  // One controller for both reasons to stop: `AbortSignal.any` is newer than some of the phones this is read on.
+  const limit = new AbortController();
+  let late = false;
+  const timer = setTimeout(() => {
+    late = true;
+    limit.abort();
+  }, timeoutMs);
+  const stop = () => limit.abort();
+  if (signal?.aborted) stop();
+  signal?.addEventListener("abort", stop);
   /** Whatever stopped the request: the caller's own abort is passed on, the rest is told as a failure. */
   const broken = (error: unknown): unknown => {
     if (signal?.aborted) return error;
-    return new ApiError(0, timeout.aborted ? "The server did not answer in time" : "Cannot reach the server");
+    return new ApiError(0, late ? "The server did not answer in time" : "Cannot reach the server");
   };
+  try {
+    return await exchange<T>(method, path, body, limit.signal, broken);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", stop);
+  }
+}
+
+/** One request and the reading of its answer, until `signal` stops it; `broken` says what to make of that. */
+async function exchange<T>(
+  method: "GET" | "POST" | "PUT" | "DELETE",
+  path: string,
+  body: unknown,
+  signal: AbortSignal,
+  broken: (error: unknown) => unknown,
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(path, {
@@ -126,7 +151,7 @@ async function request<T>(
       cache: "no-store",
       headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal: signal === undefined ? timeout : AbortSignal.any([signal, timeout]),
+      signal,
     });
   } catch (error) {
     throw broken(error);

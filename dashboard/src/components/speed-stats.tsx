@@ -37,7 +37,7 @@ export function SpeedStatsSection({ stats, busy }: { stats: SpeedStats; busy: bo
               : `No speed was measured for the ${plural(stats.counted, "vehicle")} counted in this time.`}{" "}
             A counting line gives a speed once the camera is calibrated, for a vehicle seen for long enough in a part of the picture the calibration reaches.{" "}
             {leftOut !== null && `${leftOut} `}
-            <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+            <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
               Calibrate the camera on the Setup page
             </Link>
             .

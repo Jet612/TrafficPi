@@ -437,7 +437,7 @@ function Reviews({ stats }: { stats: StopStats }) {
           {looked === 0
             ? "No reviews yet."
             : `${percentOf(false_alarms, looked)}% of the ${plural(looked, "vehicle")} you reviewed were false alarms: how often the camera got it wrong.`}{" "}
-          <Link href="/review/" className="font-medium text-accent underline underline-offset-2">
+          <Link prefetch={false} href="/review/" className="font-medium text-accent underline underline-offset-2">
             Review passes &rarr;
           </Link>
         </p>

@@ -197,7 +197,7 @@ export interface RequestResult<T> {
 }
 
 /**
- * Fetch when `key` changes, and again every `refreshMs` while the page is visible. An answer for a key
+ * Fetch when `key` changes, and again every `refreshMs`, both only while the page is visible. An answer for a key
  * that is no longer wanted is dropped. The previous answer stays in `data` while the next is fetched,
  * so that a screen can dim instead of blanking between two days or two hours. A null key fetches
  * nothing. `delayMs` waits that long first, so that a run of quick changes makes one request.
@@ -229,16 +229,27 @@ export function useRequest<T>(
       onData: (data) => setState({ data, answeredKey: key, updatedAt: Date.now(), error: null, failedKey: null }),
       onError: (error) => setState((previous) => ({ ...previous, error, failedKey: key })),
     });
+    // A key can change while nobody looks (the minute is part of some): the answer is owed until somebody does.
+    let owed = false;
+    const begin = () => {
+      owed = document.hidden || sessionEnded();
+      if (!owed) flight.ask();
+    };
     let waiting: ReturnType<typeof setTimeout> | null = setTimeout(() => {
       waiting = null;
-      flight.ask();
+      begin();
     }, delayMs);
     ask.current = () => {
-      if (waiting === null) flight.ask(); // otherwise the request about to be made is the one asked for
+      if (waiting === null) begin(); // otherwise the request about to be made is the one asked for
     };
+    const lookedAt = () => {
+      if (owed && !document.hidden) begin();
+    };
+    document.addEventListener("visibilitychange", lookedAt);
     const stopListening = onResumed(() => ask.current());
     return () => {
       if (waiting !== null) clearTimeout(waiting);
+      document.removeEventListener("visibilitychange", lookedAt);
       stopListening();
       ask.current = () => undefined;
       flight.stop();

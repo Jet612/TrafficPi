@@ -42,6 +42,8 @@ const DEFAULT_SILENCE_MS = 5000;
 const DEFAULT_CONNECT_MS = 10_000;
 const DEFAULT_RETRY_DELAYS_MS = [1000, 2000, 4000, 5000];
 const POLICY_VIOLATION = 1008;
+const TRY_LATER = 1013; // the server has as many viewers as it takes
+const REFUSED_RETRY_MS = 15_000;
 
 /**
  * The live socket: connects, reconnects with growing pauses, notices a link that went quiet, and
@@ -131,13 +133,15 @@ export class LiveClient {
     this.socket = socket;
     // A connection can hang before it opens, too (a router that drops packets says nothing).
     this.armWatchdog(this.options.connectMs ?? DEFAULT_CONNECT_MS);
-    socket.onopen = () => {
-      this.attempts = 0;
-      this.update({ connection: "open" });
-      this.armWatchdog();
-    };
+    // Open says little: a socket without a login is opened only to be told why it is closed. The first message is
+    // what makes a link of it.
+    socket.onopen = () => this.armWatchdog();
     socket.onmessage = (event) => {
       this.armWatchdog();
+      if (this.snapshot.connection !== "open") {
+        this.attempts = 0;
+        this.update({ connection: "open" });
+      }
       const message = typeof event.data === "string" ? parseLiveMessage(event.data) : null;
       if (message?.type === "state") this.update({ state: message, visionOnline: true });
       else if (message?.type === "offline") this.update({ visionOnline: false });
@@ -147,7 +151,8 @@ export class LiveClient {
       if (this.watchdog !== null) clearTimeout(this.watchdog);
       this.watchdog = null;
       if (event.code === POLICY_VIOLATION) this.options.onRefused?.();
-      this.scheduleRetry();
+      // Turned away (no login, or too many viewers): asking every second changes nothing. A sign-in reconnects at once.
+      this.scheduleRetry(event.code === POLICY_VIOLATION || event.code === TRY_LATER ? REFUSED_RETRY_MS : undefined);
     };
     socket.onerror = () => {
       // A close event follows; the retry is scheduled there.
@@ -163,10 +168,10 @@ export class LiveClient {
     }, ms);
   }
 
-  private scheduleRetry(): void {
+  private scheduleRetry(after?: number): void {
     if (!this.started || this.paused) return;
     const delays = this.options.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
-    const delay = delays[Math.min(this.attempts, delays.length - 1)] ?? 1000;
+    const delay = after ?? delays[Math.min(this.attempts, delays.length - 1)] ?? 1000;
     this.attempts += 1;
     this.update({ connection: "retrying" });
     this.retryTimer = setTimeout(() => {

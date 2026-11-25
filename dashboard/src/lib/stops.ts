@@ -302,16 +302,21 @@ export function listedPasses(
  * The list while somebody is in the middle of it (a finger on it, the keyboard in it): the rows that were
  * on show stay, in their order and with their newest values, so that a press lands on the row it was meant for.
  * Newer passes wait, and are only counted (`fresh`); older ones, that a "Show more" brought, are added below.
- * With nothing held, the list as it is.
+ * With nothing held, the list as it is. A row that newer ones have pushed off the end of the list is shown as
+ * this page last changed it (`changed`): a review of it must show.
  */
-export function holdOrder(held: readonly StopOut[] | null, latest: readonly StopOut[]): { rows: StopOut[]; fresh: number } {
+export function holdOrder(
+  held: readonly StopOut[] | null,
+  latest: readonly StopOut[],
+  changed: ReadonlyMap<number, { row: StopOut }> = new Map(),
+): { rows: StopOut[]; fresh: number } {
   if (held === null || held.length === 0) return { rows: [...latest], fresh: 0 };
   const now = new Map(latest.map((row) => [row.id, row]));
   const ids = held.map((row) => row.id);
   const newest = Math.max(...ids);
   const oldest = Math.min(...ids);
   return {
-    rows: [...held.map((row) => now.get(row.id) ?? row), ...latest.filter((row) => row.id < oldest)],
+    rows: [...held.map((row) => now.get(row.id) ?? changed.get(row.id)?.row ?? row), ...latest.filter((row) => row.id < oldest)],
     fresh: latest.filter((row) => row.id > newest).length,
   };
 }

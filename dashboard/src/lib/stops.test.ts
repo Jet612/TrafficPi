@@ -383,6 +383,8 @@ describe("the passes listed while a review is made", () => {
     expect(holdOrder(held, [pass(5), pass(4), one, changed])).toEqual({ rows: [one, changed], fresh: 2 });
     // pushed past the limit by the newer ones, a row that is held stays
     expect(holdOrder(held, [pass(5), pass(4)])).toEqual({ rows: [one, two], fresh: 2 });
+    // and shows the review that was just made of it
+    expect(holdOrder(held, [pass(5), pass(4)], new Map([[2, { row: changed }]]))).toEqual({ rows: [one, changed], fresh: 2 });
     // "Show more" adds below
     expect(holdOrder(held, [one, two, three])).toEqual({ rows: [one, two, three], fresh: 0 });
   });

@@ -110,6 +110,7 @@ describe("LiveClient", () => {
     }
     expect(waits).toEqual([1000, 2000, 4000, 5000, 5000]); // growing, then capped
     last().open();
+    last().send(state(1));
     last().drop();
     const count = FakeSocket.instances.length;
     vi.advanceTimersByTime(1000);
@@ -217,6 +218,23 @@ describe("LiveClient", () => {
     live.stop();
   });
 
+  it.each([1008, 1013])("does not call a socket that was turned away (%i) a link, nor ask again every second", (code) => {
+    const onRefused = vi.fn();
+    const live = client({ onRefused });
+    const seen: string[] = [];
+    live.subscribe(() => seen.push(live.getSnapshot().connection));
+    live.start();
+    last().open(); // it is opened only to be told why it is closed
+    last().drop(code);
+    expect(seen).not.toContain("open");
+    expect(onRefused).toHaveBeenCalledTimes(code === 1008 ? 1 : 0);
+    vi.advanceTimersByTime(14_999);
+    expect(FakeSocket.instances).toHaveLength(1);
+    live.reconnect(); // somebody has signed in
+    expect(FakeSocket.instances).toHaveLength(2);
+    live.stop();
+  });
+
   it("tries again at once when it is told to, but leaves a link that is up alone", () => {
     const live = client();
     live.start();
@@ -224,6 +242,7 @@ describe("LiveClient", () => {
     live.reconnect();
     expect(FakeSocket.instances).toHaveLength(2);
     last().open();
+    last().send(state(1));
     live.reconnect();
     expect(FakeSocket.instances).toHaveLength(2);
     live.stop();

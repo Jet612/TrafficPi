@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import type { TrendLine } from "@/components/health-plot";
 import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { LoadFailed, StaleNote } from "@/components/stale-note";
 import { Segmented } from "@/components/ui/segmented";
 import { StatTile } from "@/components/ui/stat";
 import { StatusBadge } from "@/components/ui/status";
@@ -52,6 +53,8 @@ export function HealthCard() {
   const rows = useMemo(() => trimLeadingGap(allRows), [allRows]);
   const trimmed = allRows.length - rows.length;
   const recorded = data !== null && hasRecord(data);
+  // Another period was chosen and could not be had: the old one's chart must not stand in for it.
+  const otherPeriod = busy && Boolean(history.error);
 
   return (
     <Card aria-busy={busy} data-testid="system-history">
@@ -59,6 +62,7 @@ export function HealthCard() {
         <div>
           <CardTitle>Health over time</CardTitle>
           <CardSubtitle>A reading of the machine every minute, kept for 30 days.</CardSubtitle>
+          {!busy && <StaleNote error={history.error} updatedAt={history.updatedAt} className="mt-1 block" />}
         </div>
         <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
           <Segmented
@@ -80,9 +84,11 @@ export function HealthCard() {
           )}
         </div>
       </CardHeader>
-      <CardBody className={cn("grid grid-cols-1 gap-5 transition-opacity", busy && "opacity-60")}>
-        {data === null ? (
-          <p className="text-sm text-ink-2">{history.error ? "The history could not be loaded. Trying again." : "Loading…"}</p>
+      <CardBody className={cn("grid grid-cols-1 gap-5 transition-opacity", busy && !otherPeriod && "opacity-60")}>
+        {otherPeriod || (data === null && Boolean(history.error)) ? (
+          <LoadFailed what="The history" retry={history.refresh} />
+        ) : data === null ? (
+          <p className="text-sm text-ink-2">Loading…</p>
         ) : !recorded ? (
           <p className="text-sm text-ink-2" data-testid="system-history-empty">
             Nothing is recorded in this period yet. The vision service stores a reading of the machine every minute while it runs.

@@ -42,7 +42,7 @@ function TodayBody({ today }: { today: TodaySummary }) {
           {today.lines.length === 0 ? (
             <>
               {today.total === 0 ? "No counting lines yet." : "All of these were counted by lines that have since been removed."}{" "}
-              <Link href="/setup/" className="font-medium text-accent underline underline-offset-2">
+              <Link prefetch={false} href="/setup/" className="font-medium text-accent underline underline-offset-2">
                 Add a line on the Setup page
               </Link>
               {today.total === 0 ? "." : " to count again."}

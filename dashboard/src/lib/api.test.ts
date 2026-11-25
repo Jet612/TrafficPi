@@ -212,29 +212,51 @@ describe("api", () => {
   });
 
   it("gives up on a server that does not answer, and says so", async () => {
-    const asked: number[] = [];
-    const timers: AbortController[] = [];
-    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
-      asked.push(ms);
-      const timer = new AbortController();
-      timers.push(timer);
-      return timer.signal;
-    });
+    vi.useFakeTimers();
+    const stopped: AbortSignal[] = [];
     vi.stubGlobal(
       "fetch",
       vi.fn().mockImplementation(
         (_path: string, init: RequestInit) =>
-          new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error))),
+          new Promise((_resolve, reject) =>
+            init.signal!.addEventListener("abort", () => {
+              stopped.push(init.signal!);
+              reject(new DOMException("aborted", "AbortError"));
+            }),
+          ),
       ),
     );
     const pending = api.today(new AbortController().signal).catch((e: unknown) => e);
-    timers[0]!.abort(new DOMException("timed out", "TimeoutError"));
+    vi.advanceTimersByTime(TIMEOUT_MS - 1);
+    expect(stopped).toHaveLength(0);
+    vi.advanceTimersByTime(1);
     expect(await pending).toMatchObject({ status: 0, message: "The server did not answer in time" });
-    const test = api.testMail(3).catch((e: unknown) => e);
-    timers[1]!.abort(new DOMException("timed out", "TimeoutError"));
-    await test;
-    expect(asked).toEqual([TIMEOUT_MS, SLOW_TIMEOUT_MS]);
-    vi.restoreAllMocks();
+    const test = api.testMail(3).catch((e: unknown) => e); // a mail takes longer
+    vi.advanceTimersByTime(SLOW_TIMEOUT_MS - 1);
+    expect(stopped).toHaveLength(1);
+    vi.advanceTimersByTime(1);
+    expect(await test).toMatchObject({ status: 0 });
+    vi.useRealTimers();
+  });
+
+  it("stops when its caller does, in a browser that cannot join two signals", async () => {
+    const any = Reflect.get(AbortSignal, "any") as unknown;
+    Reflect.set(AbortSignal, "any", undefined); // Safari before 17.4, Chrome before 116
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(
+          (_path: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => init.signal!.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")))),
+        ),
+      );
+      const controller = new AbortController();
+      const pending = api.today(controller.signal).catch((e: unknown) => e);
+      controller.abort();
+      expect(await pending).toMatchObject({ name: "AbortError" });
+    } finally {
+      Reflect.set(AbortSignal, "any", any);
+    }
   });
 
   it("says which version a profile was made from, if it is told", async () => {
