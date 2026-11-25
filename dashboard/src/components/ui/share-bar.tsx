@@ -23,6 +23,7 @@ export function ShareBar({ counts, className }: { counts: OutcomeCounts; classNa
       {OUTCOMES.filter((outcome) => counts[outcome] > 0).map((outcome) => (
         <span
           key={outcome}
+          data-mark
           title={`${OUTCOME_LABEL[outcome]}: ${formatCount(counts[outcome])} (${shares[outcome]}%)`}
           className="h-full min-w-1 first:rounded-l-full last:rounded-r-full"
           style={{ flex: `${counts[outcome]} 1 0`, background: OUTCOME_COLOR[outcome] }}

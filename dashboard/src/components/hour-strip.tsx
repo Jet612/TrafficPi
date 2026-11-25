@@ -13,6 +13,9 @@ import type { TrailHour } from "@/lib/types";
  * click one, drag across several, Shift+click to extend, or Tab to the row and use the arrow keys
  * (Shift with them extends), Home and End. A press with the keyboard (Enter or Space) picks the one
  * hour.
+ *
+ * A bar is at least 24 px wide, the least a target may be: a day's hours are in one row from 768 px, in
+ * two rows of twelve on a phone and in three of eight on a narrow one.
  */
 export function HourStrip({
   hours,
@@ -63,7 +66,7 @@ export function HourStrip({
       aria-label="Hours of the day"
       aria-describedby={describedBy}
       data-testid="hour-strip"
-      className="grid touch-pan-y select-none grid-cols-12 gap-1 sm:[grid-template-columns:repeat(var(--hours),minmax(0,1fr))]"
+      className="grid touch-pan-y select-none grid-cols-8 gap-0.5 min-[24rem]:grid-cols-12 md:[grid-template-columns:repeat(var(--hours),minmax(0,1fr))] lg:gap-1"
       style={{ "--hours": hours.length } as React.CSSProperties}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
@@ -128,6 +131,7 @@ export function HourStrip({
             {/* The bar: the kinds stacked, the first at the bottom, a hair of the card's colour between them. With some hours picked, the others fade. */}
             <span className="flex w-full flex-1 items-end" aria-hidden="true">
               <span
+                data-mark
                 className={cn("flex w-full flex-col-reverse overflow-hidden rounded-[3px]", !everything && !selected && "opacity-40")}
                 style={{ height: count === 0 ? "2px" : `${Math.max(8, Math.round((100 * count) / busiest))}%`, background: count === 0 ? "var(--ink-3)" : undefined }}
               >

@@ -43,7 +43,7 @@ export function Meter({
       aria-valuetext={valueText}
       className={cn("h-2 w-full overflow-hidden rounded-full", TRACK[severity], className)}
     >
-      <div className={cn("h-full rounded-full", FILL[severity])} style={{ width: `${fraction * 100}%` }} />
+      <div data-mark className={cn("h-full rounded-full", FILL[severity])} style={{ width: `${fraction * 100}%` }} />
     </div>
   );
 }

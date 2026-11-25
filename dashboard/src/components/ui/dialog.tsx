@@ -49,7 +49,7 @@ export function Dialog({
           type="button"
           aria-label="Close"
           onClick={() => ref.current?.close()}
-          className="-m-1 grid size-8 shrink-0 place-items-center rounded-lg text-ink-2 transition-colors hover:bg-sunken hover:text-ink"
+          className="-m-1 grid size-8 shrink-0 place-items-center pointer-coarse:size-10 rounded-lg text-ink-2 transition-colors hover:bg-sunken hover:text-ink"
         >
           <X className="size-5" aria-hidden="true" />
         </button>

@@ -22,6 +22,7 @@ export function ClassSplit({ counts, label, className }: { counts: Readonly<Reco
           present.map((name) => (
             <span
               key={name}
+              data-mark
               title={`${classLabel(name)}: ${formatCount(counts[name] ?? 0)} (${shareText(counts[name] ?? 0, total)})`}
               className="h-full min-w-[3px] first:rounded-l-full last:rounded-r-full"
               style={{ flex: `${counts[name]} 1 0`, background: classColor(name) }}

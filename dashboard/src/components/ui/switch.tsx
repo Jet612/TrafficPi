@@ -41,12 +41,13 @@ export function Switch({
         onClick={() => onChange(!checked)}
         className={cn(
           "relative h-5 w-9 shrink-0 rounded-full border transition-colors",
-          checked ? "border-accent bg-accent" : "border-ink-3/50 bg-baseline",
+          checked ? "border-accent bg-accent" : "border-field bg-baseline",
         )}
       >
         {/* White on the blue track in both themes (the accent's own ink is near black in the dark one and looked like a hole); grey on the off track. */}
         <span
           aria-hidden="true"
+          data-mark="knob"
           className={cn(
             "absolute top-1/2 size-3.5 -translate-y-1/2 rounded-full transition-[left]",
             checked ? "left-[calc(100%-1.125rem)] bg-white" : "left-0.5 bg-ink-3",

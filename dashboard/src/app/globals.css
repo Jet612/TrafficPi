@@ -5,7 +5,8 @@
  * status colours come from the data-viz palette (validated with its six-check script, light and
  * dark). Two changes from that palette: muted text is darker (#6a6963 / #a3a299), because the
  * reference grey is only 3.4:1 on the light surface; and the interface accent is a blue step that
- * keeps 4.5:1 for text. src/lib/tokens.test.ts checks every text pair below against WCAG AA.
+ * keeps 4.5:1 for text. src/lib/tokens.test.ts checks every text pair below against WCAG AA, and
+ * the edges that show where a control is (--field) against its 3:1.
  *
  * Dark values are declared twice, as the palette prescribes: for the operating system's setting,
  * and for a [data-theme="dark"] stamp (a theme toggle can be added later without touching tokens).
@@ -21,8 +22,10 @@
   --grid: #e1e0d9;
   --baseline: #c3c2b7;
   --edge: rgb(11 11 11 / 0.1);
+  --field: #84837b; /* the edge of a text field, a select or a switch: 3:1, because the edge is all there is of it */
   --accent: #256abf;
   --accent-ink: #ffffff;
+  --accent-text: #256abf; /* the accent as words: lighter in the dark theme, where a link also sits on a tinted banner */
   --accent-wash: #cde2fb;
 
   /* Vehicle classes take the categorical slots in a fixed order: colour follows the class. */
@@ -40,6 +43,7 @@
   --warning: #fab219;
   --serious: #ec835a;
   --critical: #d03b3b;
+  --critical-ink: #c43434; /* the same red as words: what is wrong with a field, say */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -54,8 +58,10 @@
     --grid: #2c2c2a;
     --baseline: #383835;
     --edge: rgb(255 255 255 / 0.1);
+    --field: #7a7972;
     --accent: #3987e5;
     --accent-ink: #0b0b0b;
+    --accent-text: #6aa8f0;
     --accent-wash: #0d366b;
     --series-1: #3987e5;
     --series-2: #d95926;
@@ -64,6 +70,8 @@
     --series-5: #d55181;
     --series-6: #008300;
     --good-ink: #0ca30c;
+  --critical-ink: #ee7272;
+    --critical-ink: #ee7272;
   }
 }
 
@@ -78,8 +86,10 @@
   --grid: #2c2c2a;
   --baseline: #383835;
   --edge: rgb(255 255 255 / 0.1);
+  --field: #7a7972;
   --accent: #3987e5;
   --accent-ink: #0b0b0b;
+  --accent-text: #6aa8f0;
   --accent-wash: #0d366b;
   --series-1: #3987e5;
   --series-2: #d95926;
@@ -88,6 +98,7 @@
   --series-5: #d55181;
   --series-6: #008300;
   --good-ink: #0ca30c;
+  --critical-ink: #ee7272;
 }
 
 @theme inline {
@@ -101,6 +112,7 @@
   --color-grid: var(--grid);
   --color-baseline: var(--baseline);
   --color-edge: var(--edge);
+  --color-field: var(--field);
   --color-accent: var(--accent);
   --color-accent-ink: var(--accent-ink);
   --color-accent-wash: var(--accent-wash);
@@ -109,6 +121,9 @@
   --color-warning: var(--warning);
   --color-serious: var(--serious);
   --color-critical: var(--critical);
+  /* The accent and the critical red as text (text-accent, text-critical) have a step of their own. */
+  --text-color-accent: var(--accent-text);
+  --text-color-critical: var(--critical-ink);
 }
 
 @layer base {
@@ -117,6 +132,15 @@
     color: var(--ink);
     /* Room for the header that sticks to the top: a link to a card, a focused field and a find-in-page all leave what they scroll to clear of it. */
     scroll-padding-top: 4.5rem;
+  }
+  /* And for the bar of pages that is fixed to the bottom of a small window (the header's, below `lg`). */
+  @media (width < 64rem) {
+    html {
+      scroll-padding-bottom: calc(4.5rem + env(safe-area-inset-bottom));
+    }
+    #main {
+      padding-bottom: calc(6rem + env(safe-area-inset-bottom)) !important;
+    }
   }
   body {
     margin: 0;
@@ -149,10 +173,41 @@
   }
 }
 
+/*
+ * Forced colours (Windows contrast themes): the browser replaces every background and border, so what
+ * is told by a wash has to be told again in the system's own colours. The chosen one of a set (a
+ * period, a filter, a tile, a chip, the current page) is Highlight; a mark whose colour is the
+ * message (a bar, a switch's knob, the live dot) keeps its colour and gets an edge: `data-mark`.
+ */
 @media (forced-colors: active) {
-  /* Colours are replaced; keep shapes and boundaries visible. */
   [role="meter"],
   [role="switch"] {
+    border: 1px solid ButtonText;
+  }
+  :is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"]), label:has(> input.opacity-0:checked)) {
+    forced-color-adjust: none;
+    border-color: Highlight !important;
+    background: Highlight !important;
+    color: HighlightText !important;
+    box-shadow: none !important;
+  }
+  :is([aria-pressed="true"], [aria-checked="true"], [aria-selected="true"], [aria-current]:not([aria-current="false"]), label:has(> input.opacity-0:checked)) :not([data-mark], [data-mark] *) {
+    color: HighlightText !important;
+  }
+  [data-mark] {
+    forced-color-adjust: none;
     border: 1px solid CanvasText;
+  }
+  [data-mark="knob"] {
+    border: 0;
+    background: ButtonText !important;
+  }
+  [aria-checked="true"] > [data-mark="knob"] {
+    background: HighlightText !important;
+  }
+  /* The charts draw themselves in their own colours (an SVG keeps them); a bar gets an edge that does not depend on them. */
+  .recharts-bar-rectangle path {
+    stroke: CanvasText;
+    stroke-width: 1px;
   }
 }
