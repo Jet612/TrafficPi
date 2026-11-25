@@ -28,7 +28,7 @@ export function MailKey({ state, apply }: { state: MailState; apply: (next: Mail
     setSaved(false);
     try {
       apply(await api.setMailKey(key));
-      setKey(""); // it is not kept on this page either
+      setKey((current) => (current === key ? "" : current)); // it is not kept on this page either
       setSaved(true);
     } catch (failure) {
       setError(failureText(failure, "Could not save the key."));

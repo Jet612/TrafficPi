@@ -33,7 +33,7 @@ export function MailRecipients({ state, apply }: { state: MailState; apply: (nex
     setAddError(null);
     try {
       apply(await api.addMailRecipient(address));
-      setAddress("");
+      setAddress((current) => (current === address ? "" : current)); // what was typed meanwhile stays
     } catch (error) {
       setAddError(failureText(error, "Could not add it."));
     } finally {
