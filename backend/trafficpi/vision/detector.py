@@ -65,6 +65,7 @@ class DetectTimings:
 
     @property
     def total_ms(self) -> float:
+        """All three steps together."""
         return self.preprocess_ms + self.infer_ms + self.postprocess_ms
 
 
@@ -73,15 +74,21 @@ class Detector(Protocol):
 
     timings: DetectTimings
 
-    def detect(self, image: np.ndarray) -> list[Detection]: ...
+    def detect(self, image: np.ndarray) -> list[Detection]:
+        """What is in the picture. Afterwards ``timings`` describes this call."""
+        ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """No more pictures will come."""
+        ...
 
 
 class StreamDetector(Detector, Protocol):
     """A detector that can work ahead of its results, for frames that are all there already."""
 
-    def detect_stream(self, frames: Iterable[Frame]) -> Iterator[tuple[Frame, list[Detection]]]: ...
+    def detect_stream(self, frames: Iterable[Frame]) -> Iterator[tuple[Frame, list[Detection]]]:
+        """Each frame, in order, with what is in it; more are read ahead of those given back."""
+        ...
 
 
 def _hailort_env() -> dict[str, str]:
@@ -264,6 +271,9 @@ class HailoDetector:
             row_planar = False
 
             def _set_input_output(self, output_type: str) -> None:
+                """The helper's own set-up, then the chip's order and the score floor of this
+                detector.
+                """
                 super()._set_input_output(output_type)
                 chip_order = self.hef.get_input_stream_infos()[0].format.order
                 if chip_order == FormatOrder.NHCW and driver_maps_safely():
@@ -295,6 +305,9 @@ class HailoDetector:
         self.close()
 
     def _prepare(self, image: np.ndarray) -> tuple[Letterbox, np.ndarray]:
+        """The letterbox for pictures of this size, and the canvas that goes with it; both are made
+        once and kept until the size changes.
+        """
         height, width = image.shape[:2]
         lb = self._letterbox
         if lb is None or (lb.src_w, lb.src_h) != (width, height) or self._canvas is None:
@@ -310,6 +323,9 @@ class HailoDetector:
             lb.apply(image, out=canvas)
 
     def detect(self, image: np.ndarray) -> list[Detection]:
+        """What is in an RGB picture, best score first; ``RuntimeError`` once the detector is
+        closed.
+        """
         if self._hailo is None:
             raise RuntimeError("detector is closed")
         t0 = time.perf_counter()
@@ -349,6 +365,7 @@ class HailoDetector:
             yield from self._collect(in_flight.popleft())
 
     def _send(self, frames: list[Frame]) -> _Group:
+        """Put a group on its way without waiting for it. Its frames are all of one size."""
         if self._hailo is None:
             raise RuntimeError("detector is closed")
         t0 = time.perf_counter()
@@ -370,6 +387,7 @@ class HailoDetector:
         return canvases
 
     def _collect(self, group: _Group) -> Iterator[tuple[Frame, list[Detection]]]:
+        """Wait for a group, and give back its frames with what was found in each."""
         t0 = time.perf_counter()
         raw = group.result.result()
         infer_ms = (time.perf_counter() - t0) * 1000 / len(group.frames)

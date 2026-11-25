@@ -46,6 +46,8 @@ class MailLimitReached(Exception):
 
 @dataclass(frozen=True, slots=True)
 class MailRecipientRow:
+    """Someone on the list. The ``last_*`` are None until a mail to them has been tried."""
+
     id: int
     address: str
     added_at: int  # ms
@@ -57,6 +59,8 @@ class MailRecipientRow:
 
 @dataclass(frozen=True, slots=True)
 class MailSendRow:
+    """A scheduled mail without its words, with how many of its copies stand how."""
+
     id: int
     scheduled_at: int  # ms: the instant this mail was for
     period_start: int  # ms
@@ -112,6 +116,7 @@ class MailStore:
         get = self._store.get_setting
 
         def cleaned(check: Any, value: Any, default: Any) -> Any:
+            """What ``check`` makes of a stored text; the default if it is no text, or refused."""
             try:
                 return check(value) if isinstance(value, str) else default
             except ValueError:
@@ -158,11 +163,13 @@ class MailStore:
     # --- recipients --------------------------------------------------------------------------
 
     def recipients(self) -> list[MailRecipientRow]:
+        """Everyone on the list, in the order they were added."""
         with self._store.transaction() as s:
             found = s.execute(select(MailRecipient).order_by(MailRecipient.id)).scalars()
             return [_recipient(r) for r in found]
 
     def recipient(self, recipient_id: int) -> MailRecipientRow | None:
+        """One recipient, or None if there is none with that id."""
         with self._store.transaction() as s:
             found = s.get(MailRecipient, recipient_id)
             return None if found is None else _recipient(found)
@@ -185,6 +192,9 @@ class MailStore:
             return _recipient(created), True
 
     def remove_recipient(self, recipient_id: int) -> bool:
+        """Take someone off the list, and their copies with them; False if there is no such
+        recipient.
+        """
         with self._store.transaction() as s:
             return (
                 _rowcount(s.execute(delete(MailRecipient).where(MailRecipient.id == recipient_id)))

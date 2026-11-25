@@ -45,6 +45,8 @@ class Reading:
 
 @dataclass(frozen=True, slots=True)
 class Match:
+    """A known speed, and the count that is taken to be the same vehicle."""
+
     reading: Reading
     event: SpeedRow | None  # the count the camera made of it; None if it made none with a speed
     ambiguous: bool  # another count with a speed was as near in time: it may be another vehicle
@@ -62,6 +64,9 @@ _TO_MS = {"mph": 1 / MPS_TO_MPH, "kmh": 1 / MPS_TO_KMH, "m/s": 1.0}
 
 
 def _speed_ms(text: str, units: str) -> float | None:
+    """A typed speed in metres a second: in ``units``, unless it says its own. None if it is no
+    speed.
+    """
     found = _SPEED.match(text)
     if found is None:
         return None

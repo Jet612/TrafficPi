@@ -148,6 +148,8 @@ HSTS = "max-age=15552000"  # 180 days, this host only; sent only to a browser th
 
 @dataclass(slots=True)
 class ApiContext:
+    """What the endpoints share; made once by ``create_app`` and kept on the app's state."""
+
     settings: ApiSettings
     store: Store
     signer: SessionSigner
@@ -180,6 +182,7 @@ class _Looker:
         self._ctx = ctx
 
     def tick(self) -> object:
+        """Take one look at the daily email."""
         return self._ctx.mail_service.tick()
 
 
@@ -360,6 +363,7 @@ def _logged_in_user(ctx: ApiContext, cookie: str | None) -> str | None:
 
 
 def require_user(request: Request) -> str:
+    """The user who is logged in, for every endpoint that is not public; a 401 if there is none."""
     username = _logged_in_user(_ctx(request), request.cookies.get(COOKIE_NAME))
     if username is None:
         raise HTTPException(status_code=401, detail="not logged in")
@@ -406,6 +410,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):  # type: ignore[no-untyped-def]
+        """What runs beside the endpoints while the service does: the look at the daily email."""
         scheduler = None
         if mail_tick_s is not None:
             # looked up by name at each look, so that a test can stand in for the service
@@ -427,6 +432,7 @@ def create_app(
 
     @app.exception_handler(RequestValidationError)
     async def unusable_request(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        """A request that does not have the right shape: a 422."""
         # One readable sentence instead of FastAPI's list: "lines[0].a: must be inside the
         # picture ..." says what to fix, and the dashboard shows it as it is.
         errors = [{**error, "loc": _error_path(error["loc"])} for error in exc.errors()]
@@ -436,12 +442,16 @@ def create_app(
     async def unanswerable_trail_query(
         _request: Request, exc: trail_views.BadTrailQuery
     ) -> JSONResponse:
+        """A range of trails that cannot be given: a 422 that says why."""
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
     # --- cross-cutting -------------------------------------------------------------------------
 
     @app.middleware("http")
     async def protect(request: Request, call_next):  # type: ignore[no-untyped-def]
+        """Refuse a change that a page of another site asks for, and put the security headers on
+        every answer.
+        """
         if request.method in UNSAFE_METHODS and not _same_origin(
             request.headers.get("origin"), request.headers.get("host"), settings.allowed_origins
         ):
@@ -477,10 +487,12 @@ def create_app(
 
     @app.get("/api/health")
     def health() -> dict[str, str]:
+        """Whether the service answers; public."""
         return {"status": "ok"}
 
     @app.get("/api/auth/state", response_model=AuthState)
     def auth_state() -> AuthState:
+        """Whether anyone can log in yet; public, because the login page says so."""
         return AuthState(configured=ctx.store.user_count() > 0)
 
     def login_keys(
@@ -502,6 +514,10 @@ def create_app(
 
     @app.post("/api/auth/login", status_code=204)
     def login(body: LoginRequest, request: Request) -> Response:
+        """Set the session cookie for a name and its password. Too many failures are a 429, and a
+        503 says that as many logins as may be are being checked already. Neither the answer nor the
+        time it takes tells whether the name exists.
+        """
         username = normalize_username(body.username)
         address = _client_address(request, settings)
         user = ctx.store.get_user(username)
@@ -584,6 +600,9 @@ def create_app(
 
     @app.post("/api/auth/logout", status_code=204)
     def logout() -> Response:
+        """Take the session cookie away from this browser. Sessions are not kept here, so a copy of
+        the cookie would still hold until it expires or the password is changed.
+        """
         response = Response(status_code=204)
         response.delete_cookie(COOKIE_NAME, path="/")
         return response
@@ -591,15 +610,22 @@ def create_app(
     # --- authenticated ---------------------------------------------------------------------------
 
     def remote_video_allowed() -> bool:
+        """Whether viewers who come through Cloudflare may open the live stream; only a stored true
+        says so.
+        """
         return ctx.store.get_setting("remote_live_video", False) is True
 
     @app.get("/api/auth/me", response_model=Me)
     def me(user: User, request: Request) -> Me:
+        """Who is logged in, and whether they may open the live stream from where they are."""
         remote = _via_cloudflare(request)
         return Me(username=user, remote=remote, live_video=not remote or remote_video_allowed())
 
     @app.get("/api/status", response_model=StatusResponse)
     async def status(user: User) -> StatusResponse:
+        """How the two services, the disk and the backups are. A vision service that does not answer
+        is told as ``unreachable``, not as an error.
+        """
         try:
             state = await ctx.vision.state()
             camera = state.get("camera", {})
@@ -645,6 +671,7 @@ def create_app(
     def system_history_view(
         user: User, hours: Annotated[int, Query(ge=1, le=720)] = 24
     ) -> dict[str, Any]:
+        """How the machine was over the past ``hours`` hours, 30 days at most."""
         now_s = ctx.clock.now_ms() // 1000
         from_s, to_s, _ = system_history.window(hours, now_s)
         rows = ctx.store.health_between(from_s, to_s)
@@ -654,6 +681,7 @@ def create_app(
         }
 
     def line_names() -> dict[str, str]:
+        """The names of the counting lines there are, by id; none if the profile cannot be read."""
         stored = ctx.store.get_profile()
         if stored is None:
             return {}
@@ -664,6 +692,7 @@ def create_app(
 
     @app.get("/api/stats/today", response_model=TodaySummary)
     def stats_today(user: User) -> dict[str, Any]:
+        """The vehicles counted on this local day so far."""
         return stats.today_summary(
             ctx.store, _timezone(ctx.store), ctx.clock.now_ms(), line_names()
         )
@@ -675,6 +704,9 @@ def create_app(
         to_ms: Moment,
         bucket: Literal["minute", "hour", "day"] = "hour",
     ) -> list[dict[str, Any]]:
+        """The vehicles counted in each minute, hour or local day of a range. The finer the bucket,
+        the shorter the range may be.
+        """
         if to_ms <= from_ms:
             raise HTTPException(status_code=422, detail="to_ms must be after from_ms")
         if (to_ms - from_ms) / 1000 > SERIES_LIMITS_S[bucket]:
@@ -767,6 +799,7 @@ def create_app(
     # --- exports -----------------------------------------------------------------------------
 
     def sign_names() -> dict[str, str]:
+        """The names of the stop signs there are, by id; none if the profile cannot be read."""
         stored = ctx.store.get_profile()
         if stored is None:
             return {}
@@ -776,6 +809,7 @@ def create_app(
             return {}
 
     def csv_response(rows: Iterator[str], what: str, period: analytics.Period) -> StreamingResponse:
+        """The rows as a file to save, named after what is in it and the days it covers."""
         first, last = period.first_day.isoformat(), period.today.isoformat()
         return StreamingResponse(
             rows,
@@ -837,6 +871,7 @@ def create_app(
         before_id: BeforeId = None,
         type: str | None = None,
     ) -> list[EventOut]:
+        """Counts and stops, newest first; ``before_id`` pages on."""
         return [
             EventOut(
                 id=e.id,
@@ -906,6 +941,9 @@ def create_app(
         return _stop_out(reviewed, settings.data_dir, ctx.store.current_calibration())
 
     def evidence_response(event_id: int, kind: Literal["snapshot", "clip"]) -> FileResponse:
+        """The picture or the clip of a stop event; a 404 if there is no such event, or none is kept
+        of it.
+        """
         event = ctx.store.stop_event(event_id)
         if event is not None:
             relative = (
@@ -935,6 +973,7 @@ def create_app(
         return evidence_response(event_id, "clip")
 
     def reference_taken_at() -> int | None:
+        """When the reference picture was kept, in ms since the epoch; None if there is none."""
         try:
             return int(settings.reference_path.stat().st_mtime * 1000)
         except OSError:
@@ -969,6 +1008,7 @@ def create_app(
 
     @app.get("/api/profile", response_model=ProfileOut)
     def get_profile(user: User) -> ProfileOut:
+        """The saved profile; for one that cannot be read, an empty one and the reason."""
         stored = ctx.store.get_profile()
         profile, version, problem = empty_profile(), 0, None
         if stored is not None:
@@ -988,7 +1028,9 @@ def create_app(
         base_version: Annotated[int | None, Query(ge=0, le=MAX_ID)] = None,
     ) -> ProfileSaved:
         """Save the profile. With ``base_version``, the version it was made from: a 409 if another
-        has been saved since, so that two open pages do not undo each other's work."""
+        has been saved since, so that two open pages do not undo each other's work. The vision
+        service is told to read it.
+        """
         document, now_ms = profile.model_dump(mode="json"), ctx.clock.now_ms()
         try:
             version = await run_in_threadpool(
@@ -1011,6 +1053,7 @@ def create_app(
 
     @app.get("/api/profile/reference.jpg")
     def get_reference(user: User) -> Response:
+        """The picture that the profile is drawn on; a 404 until one is kept."""
         try:
             picture = settings.reference_path.read_bytes()
         except OSError as exc:
@@ -1028,6 +1071,7 @@ def create_app(
             raise HTTPException(status_code=502, detail="the camera did not return a picture")
 
         def keep() -> None:
+            """Write the picture, over any that there was."""
             ensure_private_dir(settings.data_dir)
             temporary = settings.reference_path.with_suffix(".jpg.tmp")
             temporary.write_bytes(picture)
@@ -1038,6 +1082,9 @@ def create_app(
 
     @app.get("/api/settings", response_model=Settings)
     def get_settings(user: User) -> Settings:
+        """Everything on the Setup page, with the default for what was never saved or cannot be
+        used.
+        """
         units = ctx.store.get_setting("units", "mph")
         trails = ctx.store.get_trail_settings()
         evidence = ctx.store.get_evidence_settings()
@@ -1060,6 +1107,9 @@ def create_app(
 
     @app.put("/api/settings", response_model=Settings)
     async def put_settings(user: User, body: Settings) -> Settings:
+        """Save every setting at once, and tell the vision service to read them (if it cannot be
+        reached they are saved all the same).
+        """
         try:
             ZoneInfo(body.timezone)
         except (ZoneInfoNotFoundError, ValueError) as exc:
@@ -1098,6 +1148,7 @@ def create_app(
 
     @app.get("/api/snapshot.jpg")
     async def snapshot(user: User) -> Response:
+        """A still of what the camera sees now; a 503 if the vision service does not give one."""
         try:
             return Response(await ctx.vision.snapshot(), media_type="image/jpeg")
         except VisionUnavailable as exc:
@@ -1105,6 +1156,10 @@ def create_app(
 
     @app.get("/api/preview.mjpg")
     async def preview(request: Request, user: User) -> StreamingResponse:
+        """The camera's picture as a stream, for as long as the login holds and the service runs. It
+        is refused to viewers who come through Cloudflare, unless the owner allows it, and when
+        ``MAX_PREVIEWS`` are watching.
+        """
         if _via_cloudflare(request) and not await run_in_threadpool(remote_video_allowed):
             raise HTTPException(
                 status_code=403,
@@ -1145,6 +1200,9 @@ def create_app(
 
     @app.websocket("/api/live")
     async def live(websocket: WebSocket) -> None:
+        """The live state, as the vision service sends it, for as long as the login holds. A page of
+        another site is refused; without a login the socket is closed at once, with 1008.
+        """
         if not _same_origin(
             websocket.headers.get("origin"), websocket.headers.get("host"), settings.allowed_origins
         ):
@@ -1161,6 +1219,9 @@ def create_app(
         ctx.sockets += 1
 
         async def relay() -> None:
+            """Pass on what the vision service sends. While it is away, say so and try again every
+            second.
+            """
             while not ctx.stopping.is_set():
                 try:
                     async with websockets.connect(ctx.vision.ws_url, open_timeout=2) as upstream:
@@ -1176,6 +1237,7 @@ def create_app(
                 await asyncio.sleep(1.0)
 
         async def watch_client() -> None:
+            """Returns when the browser goes away; what it sends before that is ignored."""
             while True:  # returns when the browser disconnects
                 message = await websocket.receive()
                 if message["type"] == "websocket.disconnect":
@@ -1218,6 +1280,7 @@ def create_app(
 
         @app.get("/", include_in_schema=False)
         def no_dashboard() -> dict[str, str]:
+            """What the front page says when there is no dashboard to send."""
             return {"detail": "the dashboard has not been built; the API is at /api"}
 
     return app

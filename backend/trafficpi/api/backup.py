@@ -64,6 +64,8 @@ class BackupError(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class RestoreReport:
+    """What was restored, as the backup's own manifest tells it."""
+
     schema: str  # the database schema the backup was made with
     created: str
     rows: dict[str, int]
@@ -173,6 +175,7 @@ def _describe(database: Path) -> tuple[str, dict[str, int]]:
 
 
 def _free_name(folder: Path, moment: datetime) -> Path:
+    """A name, made of the moment, that no backup in the folder has yet."""
     base = f"{PREFIX}{moment:%Y%m%d-%H%M%S}"
     name = folder / f"{base}{SUFFIX}"
     n = 2
@@ -183,6 +186,7 @@ def _free_name(folder: Path, moment: datetime) -> Path:
 
 
 def _prune(folder: Path, keep: int) -> None:
+    """Delete the oldest backups in the folder until ``keep`` of them are left."""
     backups = sorted(
         (p for p in folder.glob(f"{PREFIX}*{SUFFIX}") if p.is_file()),
         key=lambda p: (p.stat().st_mtime_ns, p.name),
@@ -203,6 +207,7 @@ def _files_under(folder: Path) -> Iterator[Path]:
 
 
 def _require_room(folder: Path, needed: int) -> None:
+    """``BackupError`` if the disk has less than twice ``needed`` bytes free."""
     free = shutil.disk_usage(folder).free
     if free < _ROOM_FACTOR * needed:
         raise BackupError(
@@ -212,6 +217,7 @@ def _require_room(folder: Path, needed: int) -> None:
 
 
 def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:
+    """Put a file into the archive whose contents are in memory."""
     import io
 
     info = tarfile.TarInfo(name)
@@ -222,6 +228,7 @@ def _add_bytes(tar: tarfile.TarFile, name: str, data: bytes) -> None:
 
 
 def _add_file(tar: tarfile.TarFile, path: Path, name: str) -> None:
+    """Put a file into the archive, without whose it is."""
     info = tar.gettarinfo(str(path), arcname=name)
     info.uid = info.gid = 0
     info.uname = info.gname = ""
@@ -363,6 +370,7 @@ def _check_member(member: tarfile.TarInfo) -> None:
 
 
 def _check_database(database: Path) -> None:
+    """``BackupError`` if the file is not a whole database, or is from a newer TrafficPi."""
     try:
         connection = sqlite3.connect(f"file:{database}?mode=ro", uri=True)
         try:
@@ -385,6 +393,9 @@ def _check_database(database: Path) -> None:
 def _put_in_place(
     work: Path, manifest: dict[str, Any], data_dir: Path, now: datetime | None
 ) -> RestoreReport:
+    """Move the old files aside and the new ones in, and open the database, which brings it up to
+    date. If any of that fails, the old files are put back.
+    """
     moment = (now or datetime.now(UTC)).astimezone(UTC)
     with_evidence = bool(manifest.get("with_evidence")) and (work / EVIDENCE).is_dir()
     incoming = [n for n in (DATABASE, SECRET, MAIL_KEY, REFERENCE) if (work / n).exists()]
@@ -441,6 +452,7 @@ def _roll_back(data_dir: Path, aside: Path, installed: list[str], set_aside: lis
 
 
 def _make_private(path: Path) -> None:
+    """Make a file, or a folder with all that is in it, readable by its owner only."""
     if path.is_dir():
         for folder in [path, *(p for p in path.rglob("*") if p.is_dir())]:
             folder.chmod(0o700)

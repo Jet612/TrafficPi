@@ -65,6 +65,7 @@ interface Prefs {
 }
 const DEFAULT_PREFS: Prefs = { view: "paths", lines: true };
 
+/** The paths the vehicles took on one day: which hours, which kinds, as lines or as a heat map. */
 export function TrailsCard() {
   const [stored, setPrefs] = usePersistentState<Partial<Prefs>>("trafficpi.trails", DEFAULT_PREFS);
   const prefs = useMemo<Prefs>(() => ({ ...DEFAULT_PREFS, ...stored }), [stored]);

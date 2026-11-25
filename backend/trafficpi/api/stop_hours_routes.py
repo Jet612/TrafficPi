@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 
 
 def to_config(hours: StopHours) -> StopHoursConfig:
+    """The setting as the API gives it out."""
     return StopHoursConfig(
         daylight=hours.daylight,
         latitude=hours.latitude,
@@ -75,6 +76,7 @@ def to_hours(config: StopHoursConfig) -> StopHours:
 
 
 def status_of(hours: StopHours, zone: ZoneInfo, now_ms: int) -> StopHoursStatus:
+    """What a setting means at ``now_ms``, on this zone's clock."""
     day = daylight_day(hours, now_ms, zone)
     return StopHoursStatus(
         now=now_ms,
@@ -98,6 +100,7 @@ def status_of(hours: StopHours, zone: ZoneInfo, now_ms: int) -> StopHoursStatus:
 
 
 def _state(ctx: ApiContext) -> StopHoursState:
+    """What is saved, and what it means now."""
     hours = ctx.store.get_stop_hours()
     zone = resolve_timezone(ctx.store.get_setting("timezone"))
     return StopHoursState(
@@ -108,14 +111,17 @@ def _state(ctx: ApiContext) -> StopHoursState:
 def build_router(
     get_ctx: Callable[[Request], ApiContext], require_user: Callable[..., str]
 ) -> APIRouter:
+    """The endpoints under ``/api/stops/hours``, for those who are logged in."""
     router = APIRouter(prefix="/api/stops/hours", dependencies=[Depends(require_user)])
 
     @router.get("", response_model=StopHoursState)
     def get_state(request: Request) -> StopHoursState:
+        """When stop signs are judged, as it is saved, and what that means now."""
         return _state(get_ctx(request))
 
     @router.put("", response_model=StopHoursSaved)
     async def put_state(body: StopHoursConfig, request: Request) -> StopHoursSaved:
+        """Save when stop signs are judged, and tell the vision service to read it."""
         ctx = get_ctx(request)
         hours = to_hours(body)  # all of it is checked before any of it is saved
         ctx.store.set_stop_hours(hours)
@@ -125,6 +131,7 @@ def build_router(
 
     @router.post("/check", response_model=StopHoursStatus)
     def check(body: StopHoursConfig, request: Request) -> StopHoursStatus:
+        """What a setting that is not saved would mean now."""
         ctx = get_ctx(request)
         zone = resolve_timezone(ctx.store.get_setting("timezone"))
         return status_of(to_hours(body), zone, ctx.clock.now_ms())

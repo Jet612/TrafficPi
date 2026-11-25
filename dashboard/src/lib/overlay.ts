@@ -2,11 +2,13 @@ import { classColor } from "./classes";
 import { speedShort, type SpeedUnits } from "./speed";
 import type { LiveLine, LiveStopSign, LiveTrack, LiveZone } from "./types";
 
+/** How big the picture is drawn, in pixels. */
 export interface Size {
   width: number;
   height: number;
 }
 
+/** A rectangle on the drawn picture, in pixels. */
 export interface Rect {
   x: number;
   y: number;
@@ -14,8 +16,10 @@ export interface Rect {
   h: number;
 }
 
+/** `[x, y]`: fractions of the frame, or pixels once it is being drawn. */
 export type Point = [number, number];
 
+/** What the viewer wants drawn over the picture. */
 export interface OverlayOptions {
   boxes: boolean;
   labels: boolean;
@@ -24,6 +28,7 @@ export interface OverlayOptions {
   zones: boolean;
 }
 
+/** Everything, until the viewer says otherwise. */
 export const DEFAULT_OVERLAY: OverlayOptions = { boxes: true, labels: true, trails: true, lines: true, zones: true };
 
 /** A box in fractions of the frame, as pixels of the canvas. */
@@ -75,6 +80,7 @@ export function chipTextColor(hex: string): "#000000" | "#ffffff" {
   return (1.05 / (luminance + 0.05) >= (luminance + 0.05) / 0.05 ? "#ffffff" : "#000000");
 }
 
+/** Where a vehicle has been just now, with the time of each point in ms. */
 export interface Trail {
   label: string;
   points: { p: Point; t: number }[];
@@ -184,6 +190,7 @@ function drawZones(ctx: Canvas2D, size: Size, zones: readonly LiveZone[], labels
   }
 }
 
+/** What there is to draw over the picture. */
 export interface OverlayScene {
   lines: readonly LiveLine[];
   zones: readonly LiveZone[];
@@ -276,6 +283,7 @@ function drawStopSigns(
   }
 }
 
+/** Draw the scene on a canvas that is wiped first. */
 export function drawOverlay(
   ctx: Canvas2D,
   size: Size,

@@ -1,3 +1,4 @@
+/** How a reading is marked. */
 export type Severity = "ok" | "warning" | "critical";
 
 /** The Pi throttles (slows itself down) from 80 degrees and hard from 85. */
@@ -7,12 +8,14 @@ export function temperatureSeverity(celsius: number): Severity {
   return "ok";
 }
 
+/** A disk is nearly full from 85%, and about to be from 95%. */
 export function diskSeverity(usedPercent: number): Severity {
   if (usedPercent >= 95) return "critical";
   if (usedPercent >= 85) return "warning";
   return "ok";
 }
 
+/** A processor is busy from 85%, and at its limit from 95%. */
 export function cpuSeverity(percent: number): Severity {
   if (percent >= 95) return "critical";
   if (percent >= 85) return "warning";

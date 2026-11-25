@@ -11,6 +11,7 @@ export type TrailCanvas = Canvas2D & Pick<CanvasRenderingContext2D, "drawImage" 
  */
 export type PaintGrid = (pixels: Uint8ClampedArray<ArrayBuffer>, width: number, height: number) => CanvasImageSource;
 
+/** What the Trails picture shows. */
 export interface TrailScene {
   /** Only the paths to draw (the kinds switched off are already left out). */
   paths: readonly TrailPath[];
@@ -36,7 +37,9 @@ export function drawTrailScene(ctx: TrailCanvas, size: Size, scene: TrailScene, 
 
 // --- paths ------------------------------------------------------------------------------------------
 
+/** The most opaque a path is drawn, from 0 to 1. */
 export const MAX_PATH_ALPHA = 0.85;
+/** The least opaque a path is drawn, from 0 to 1. */
 export const MIN_PATH_ALPHA = 0.03;
 /** How opaque the busiest places should come out when every path that passes over them is drawn. */
 export const BUSIEST_OPACITY = 0.85;
@@ -54,6 +57,7 @@ export function pathAlpha(overlap: number): number {
 
 /** The thickest and thinnest a path is drawn, in pixels. */
 export const MAX_PATH_WIDTH = 5;
+/** The thinnest a path is drawn, in pixels. */
 export const MIN_PATH_WIDTH = 1.5;
 
 /**
@@ -101,8 +105,10 @@ export function drawPaths(ctx: Canvas2D, size: Size, paths: readonly TrailPath[]
 
 // --- the heat map -----------------------------------------------------------------------------------
 
+/** How many cells the heat map has across the picture. */
 export const HEAT_COLUMNS = 192;
 
+/** How many paths went through each cell, row by row from the top left. */
 export interface HeatGrid {
   width: number;
   height: number;

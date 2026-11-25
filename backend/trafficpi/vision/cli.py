@@ -66,6 +66,7 @@ PROFILE_HELP = (
 
 
 def _size(text: str) -> tuple[int, int]:
+    """``640x360`` as a pair of numbers."""
     try:
         width, height = text.lower().split("x")
         return int(width), int(height)
@@ -82,6 +83,7 @@ def _data_dir() -> Path:
 
 
 def _add_camera_args(parser: argparse.ArgumentParser) -> None:
+    """The options that ``_camera_settings`` reads, with the defaults of ``CameraSettings``."""
     defaults = CameraSettings()
     group = parser.add_argument_group("camera")
     group.add_argument("--fps", type=float, default=defaults.frame_rate)
@@ -109,6 +111,7 @@ def _add_camera_args(parser: argparse.ArgumentParser) -> None:
 def _add_detector_args(
     parser: argparse.ArgumentParser, threshold: float = DEFAULT_SCORE_THRESHOLD
 ) -> None:
+    """The options that ``_make_detector`` reads; ``threshold`` is the command's default score."""
     group = parser.add_argument_group("detector")
     group.add_argument(
         "--model",
@@ -123,6 +126,7 @@ def _add_detector_args(
 
 
 def _camera_settings(args: argparse.Namespace) -> CameraSettings:
+    """The camera settings that the options ask for."""
     lens = None if args.lens_position == "auto" else float(args.lens_position)
     return CameraSettings(
         sensor_size=args.sensor_size,
@@ -140,6 +144,9 @@ def _camera_settings(args: argparse.Namespace) -> CameraSettings:
 def _make_detector(
     args: argparse.Namespace, batch_size: int | None = None
 ) -> tuple[HailoDetector, Path]:
+    """The detector that the options ask for, loaded, and the path of its model. ``RuntimeError`` if
+    there is no such model, or the accelerator cannot be opened (one process can have it at a time).
+    """
     hef = args.hef or find_hef(args.model)
     try:
         detector = HailoDetector(
@@ -158,6 +165,7 @@ def _make_detector(
 
 
 def _flags(value: int | None) -> str:
+    """The throttle flags in words, now and since the boot."""
     if value is None:
         return "n/a"
     now, since = decode_throttled(value)
@@ -170,6 +178,7 @@ def _flags(value: int | None) -> str:
 
 
 def _print_window(report: pipeline.WindowReport) -> None:
+    """One line for the last few seconds of a run."""
     m, s = report.stage_means_ms, report.system
     temp = f"{s.soc_temp_c:.1f}C" if s.soc_temp_c is not None else "n/a"
     dets = " ".join(f"{k}:{v}" for k, v in report.detections.most_common(4)) or "-"
@@ -185,6 +194,7 @@ def _print_window(report: pipeline.WindowReport) -> None:
 
 
 def _print_summary(report: pipeline.RunReport) -> None:
+    """The whole run: how long each stage took, what the machine did, and what was seen."""
     print("\n== summary ==")
     print(
         f"frames: {report.frames} in {report.elapsed_s:.1f} s = {report.fps:.1f} fps; "
@@ -231,6 +241,7 @@ def cmd_dry_run(args: argparse.Namespace) -> int:
 
 
 def _draw(image_rgb: np.ndarray, detections: list[Detection]) -> np.ndarray:
+    """A BGR copy of the picture with the boxes and their scores on it."""
     import cv2
 
     img = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
@@ -370,6 +381,9 @@ def _print_stops(replayed) -> None:  # type: ignore[no-untyped-def]
 
 
 def _print_replay(path: Path, replayed, lines) -> None:  # type: ignore[no-untyped-def]
+    """What a replay counted: the totals by line and direction, then every event. With no counting
+    lines, only the stops.
+    """
     header = replayed.header
     print(
         f"replay of {path}: model {header.get('model', '?')}, {len(replayed.results)} frames, "
@@ -463,6 +477,7 @@ def cmd_annotate(args: argparse.Namespace) -> int:
 
 
 def _configure_logging() -> None:
+    """Log to standard error, which under systemd is the journal."""
     logging.basicConfig(
         level=logging.INFO,
         # systemd's journal adds the time; a terminal needs it.
@@ -596,6 +611,7 @@ def _end_streams_when_stopping(stop: StopRequest, server: ServerThread) -> None:
     journal (seen once, 2026-10-09 17:01)."""
 
     def wait_then_end() -> None:
+        """Wait for the stop (or for the process to end: this is a daemon thread)."""
         stop.wait(10**9)
         server.begin_stopping()
 
@@ -603,6 +619,9 @@ def _end_streams_when_stopping(stop: StopRequest, server: ServerThread) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """The command line. Each command sets ``func``, which takes the arguments and returns the
+    process's exit code.
+    """
     parser = argparse.ArgumentParser(prog="trafficpi-vision", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -704,6 +723,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one command and return its exit code; an error that has a plain explanation is printed as
+    one line and is 1. SIGINT and SIGTERM ask the command to stop (``args.stop``).
+    """
     args = build_parser().parse_args(argv)
     args.stop = StopRequest()
     args.stop.install()

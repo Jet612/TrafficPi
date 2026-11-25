@@ -15,6 +15,8 @@ from trafficpi.vision.zones import DetectionFilter
 
 @dataclass(frozen=True, slots=True)
 class EngineResult:
+    """What one frame came to."""
+
     tracks: list[TrackUpdate]  # tracks matched in this frame
     events: list[Event]
     ended: list[int]  # ids of tracks dropped in this frame
@@ -40,6 +42,9 @@ class TrafficEngine:
         self.speed_meter = speed_meter  # None: the camera is not calibrated, no speeds
 
     def update(self, timestamp_ns: int, detections: Sequence[Detection]) -> EngineResult:
+        """One frame, in the order it came: the zones, the tracker, the speed meter, and then each
+        rule. What ended in this frame is forgotten only after the rules have seen it.
+        """
         if self.detection_filter is not None:
             detections = self.detection_filter.apply(detections)
         tracked = self.tracker.update(timestamp_ns, detections)
@@ -70,10 +75,12 @@ class CountTotals:
     counts: Counter[tuple[str, int, str]] = field(default_factory=Counter)
 
     def add(self, event: Event) -> None:
+        """Count a crossing; any other event is ignored."""
         if isinstance(event, CountEvent):
             self.counts[(event.line_id, event.direction, event.label)] += 1
 
     def total(self, line_id: str | None = None, direction: int | None = None) -> int:
+        """Crossings of one line and one direction, or of all of them where none is named."""
         return sum(
             n
             for (line, d, _), n in self.counts.items()

@@ -7,6 +7,7 @@ import { formatAgo } from "./format";
  */
 export type DriftState = "ok" | "drifted" | "unknown" | "no_reference";
 
+/** The verdict, and the numbers behind it (null until a look could tell). */
 export interface DriftStatus {
   state: DriftState;
   /** One sentence for the owner; for `drifted` it says what moved and by how much. */
@@ -68,6 +69,7 @@ export function sameDrift(a: DriftStatus | null, b: DriftStatus | null): boolean
   return (Object.keys(a) as (keyof DriftStatus)[]).every((key) => a[key] === b[key]);
 }
 
+/** How the verdict is marked. */
 export type DriftLevel = "good" | "warning" | "neutral";
 
 /** Only a view that has moved is a warning; not being sure is not one. */
@@ -77,6 +79,7 @@ export function driftLevel(drift: DriftStatus | null): DriftLevel {
   return "neutral";
 }
 
+/** The verdict in two or three words; null is a service that keeps no check. */
 export function driftLabel(drift: DriftStatus | null): string {
   switch (drift?.state) {
     case "ok":

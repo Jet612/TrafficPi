@@ -42,8 +42,10 @@ export function dataFacts(usage: DataUsage, countsStored: number): { label: stri
 /** A nightly backup that is more than a day and a half old has been missed. */
 export const BACKUP_STALE_MS = 36 * 3600 * 1000;
 
+/** How the newest backup is marked; `none` when there is none. */
 export type BackupLevel = "good" | "warning" | "none";
 
+/** Whether the newest backup is recent enough. */
 export function backupLevel(backup: BackupInfo | null | undefined, nowMs: number): BackupLevel {
   if (!backup) return "none";
   return nowMs - backup.at_ms > BACKUP_STALE_MS ? "warning" : "good";

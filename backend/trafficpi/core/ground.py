@@ -152,6 +152,7 @@ class GroundMap:
 
     @classmethod
     def from_matrix(cls, matrix: np.ndarray) -> GroundMap:
+        """The map of a matrix like ``fit_homography`` gives, with its inverse worked out once."""
         return cls(matrix, np.linalg.inv(matrix))
 
     def to_ground(self, point: Point) -> Point | None:
@@ -282,6 +283,9 @@ class AccuracyMap:
 
 
 def _read(grid: np.ndarray, point: Point) -> float:
+    """The grid's value at a point of the picture, read between the centres of the cells around it;
+    outside the outer centres, the edge's own. ``inf`` if a cell that has a say in it is.
+    """
     rows, columns = grid.shape
     fx = min(max(point[0] * columns - 0.5, 0.0), columns - 1.0)
     fy = min(max(point[1] * rows - 0.5, 0.0), rows - 1.0)

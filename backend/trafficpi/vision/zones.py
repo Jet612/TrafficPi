@@ -26,10 +26,12 @@ class DetectionFilter:
     exclude: tuple[Polygon, ...] = ()
 
     def accepts(self, detection: Detection) -> bool:
+        """Whether one detection is looked at."""
         point = detection.bottom_center
         if self.include and not any(zone.contains(point) for zone in self.include):
             return False
         return not any(zone.contains(point) for zone in self.exclude)
 
     def apply(self, detections: Sequence[Detection]) -> list[Detection]:
+        """The detections that are looked at, in the order they came."""
         return [d for d in detections if self.accepts(d)]

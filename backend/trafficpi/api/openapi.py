@@ -36,6 +36,7 @@ def render(schema: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Write the schema into the file that is named; 2 if it is not exactly one."""
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
         print("usage: python -m trafficpi.api.openapi OUTPUT.json", file=sys.stderr)

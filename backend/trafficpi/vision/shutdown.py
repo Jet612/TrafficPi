@@ -24,10 +24,12 @@ class StopRequest:
         self._first_at: float | None = None
 
     def install(self) -> None:
+        """Take over SIGINT and SIGTERM; Python allows that only in the main thread."""
         signal.signal(signal.SIGINT, self._handle)
         signal.signal(signal.SIGTERM, self._handle)
 
     def request(self) -> None:
+        """Ask for a stop; asking again changes nothing."""
         if self._first_at is None:
             self._first_at = time.monotonic()
         self._event.set()
@@ -39,6 +41,7 @@ class StopRequest:
 
     @property
     def requested(self) -> bool:
+        """Whether a stop has been asked for."""
         return self._event.is_set()
 
     def wait(self, timeout: float) -> bool:

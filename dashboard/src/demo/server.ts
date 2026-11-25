@@ -17,6 +17,7 @@ import type {
 } from "@/lib/types";
 import { requestKey, type Recording, type TrailDayPaths } from "./recording";
 
+/** An answer, as the API would give it. */
 export interface DemoReply {
   status: number;
   /** Sent as JSON; none for 204. */
@@ -26,6 +27,7 @@ export interface DemoReply {
 /** The part of the live state that comes from the profile, once a visitor has saved one. */
 export type LiveOverlay = Pick<LiveState, "lines" | "zones" | "stop_signs" | "profile_version">;
 
+/** The refusal of a change that only a real Pi can make. */
 export const NOT_IN_DEMO = "The demo cannot do this: it needs a real TrafficPi.";
 
 const OUTCOMES = ["stopped", "rolling", "did_not_stop", "indeterminate"] as const;
@@ -48,6 +50,7 @@ export function overlayOf(profile: Profile, version: number): LiveOverlay {
   };
 }
 
+/** Answers as the API would, from the recording and from what the visitor has changed. */
 export class DemoServer {
   private signedIn = true;
   private readonly stops: StopOut[];

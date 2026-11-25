@@ -28,6 +28,7 @@ MAX_SOCKET_MESSAGE = 4096  # bytes; the dashboard sends nothing over the live so
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """The command line. What is not given on it is left to ``ApiSettings``."""
     parser = argparse.ArgumentParser(
         prog="trafficpi-api", description="Serve the TrafficPi dashboard and API."
     )
@@ -104,10 +105,12 @@ class Server(uvicorn.Server):
         self._heartbeat: asyncio.Task[None] | None = None
 
     def handle_exit(self, sig: int, frame: FrameType | None) -> None:
+        """A signal asks the server to stop: first tell the open streams to end."""
         self._app.state.ctx.stopping.set()
         super().handle_exit(sig, frame)
 
     async def startup(self, sockets: list[socket.socket] | None = None) -> None:
+        """Begin to listen, then tell systemd and start the heartbeat, if it wants one."""
         await super().startup(sockets=sockets)
         if self.started:
             notify("READY=1")
@@ -116,6 +119,7 @@ class Server(uvicorn.Server):
                 self._heartbeat = asyncio.create_task(self._keep_alive(period))
 
     async def shutdown(self, sockets: list[socket.socket] | None = None) -> None:
+        """End the heartbeat with the server."""
         if self._heartbeat is not None:
             self._heartbeat.cancel()
         await super().shutdown(sockets=sockets)
@@ -135,6 +139,9 @@ class Server(uvicorn.Server):
 
 
 def settings_from(args: argparse.Namespace) -> ApiSettings:
+    """The settings, with what the command line gives in place of the environment's and the
+    defaults.
+    """
     overrides = {
         "data_dir": args.data_dir,
         "vision_url": args.vision_url,
@@ -151,6 +158,7 @@ def settings_from(args: argparse.Namespace) -> ApiSettings:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the service until it is stopped; returns the exit code."""
     args = build_parser().parse_args(argv)
     logging.basicConfig(
         level=logging.INFO,

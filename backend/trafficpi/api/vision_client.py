@@ -13,6 +13,11 @@ class VisionUnavailable(Exception):
 
 
 class VisionClient:
+    """The vision service's endpoints, as the API uses them, from the event loop. A service that
+    does not answer within ``timeout`` seconds, or not properly, is ``VisionUnavailable``; only
+    ``reload`` says it with a False.
+    """
+
     def __init__(
         self,
         base_url: str,
@@ -27,9 +32,11 @@ class VisionClient:
 
     @property
     def ws_url(self) -> str:
+        """The address of the socket with the live state."""
         return self.base_url.replace("http", "ws", 1) + "/live"
 
     async def _get_json(self, path: str) -> dict[str, Any]:
+        """What is at a path."""
         try:
             response = await self._client.get(path)
             response.raise_for_status()
@@ -39,9 +46,11 @@ class VisionClient:
         return data
 
     async def health(self) -> dict[str, Any]:
+        """How the vision service is, and what it has done since it started."""
         return await self._get_json("/health")
 
     async def state(self) -> dict[str, Any]:
+        """Everything the live view shows, as it is now."""
         return await self._get_json("/state")
 
     async def reload(self) -> bool:
@@ -52,6 +61,9 @@ class VisionClient:
             return False
 
     async def snapshot(self) -> bytes:
+        """A still of what the camera sees, as a JPEG. The camera may take its time: ten seconds at
+        most.
+        """
         try:
             response = await self._client.get("/snapshot.jpg", timeout=10.0)
         except httpx.HTTPError as exc:
@@ -74,6 +86,9 @@ class VisionClient:
             raise VisionUnavailable(f"vision service answered {upstream.status_code}")
 
         async def chunks() -> AsyncIterator[bytes]:
+            """The stream as it comes. It just ends when the vision service goes away, and the
+            connection is closed when the reader stops.
+            """
             try:
                 async for chunk in upstream.aiter_raw():
                     yield chunk
@@ -85,4 +100,5 @@ class VisionClient:
         return upstream.headers.get("content-type", "multipart/x-mixed-replace"), chunks()
 
     async def close(self) -> None:
+        """Let go of the connections."""
         await self._client.aclose()

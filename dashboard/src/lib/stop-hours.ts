@@ -4,7 +4,9 @@ import type { StopHoursConfig, StopHoursDay, StopHoursStatus } from "./types";
 
 /** The server's own limits (backend core/stop_hours.py): the form says so before it is asked. */
 export const MIN_MARGIN = -120;
+/** The most a margin may be, in minutes. */
 export const MAX_MARGIN = 180;
+/** How many ranges of hours there may be. */
 export const MAX_RANGES = 6;
 /** How many days ahead the server looks for the next change (backend core/stop_hours.py, LOOK_AHEAD_DAYS). */
 const LOOK_AHEAD_DAYS = 9;
@@ -13,6 +15,7 @@ const LOOK_AHEAD_DAYS = 9;
 const NOON_DOUBT_MIN = 180;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/** A range of hours as the form holds it: each end is HH:MM, or empty until it is typed. */
 export interface RangeDraft {
   start: string;
   end: string;
@@ -30,6 +33,7 @@ export interface StopHoursDraft {
   days: number[];
 }
 
+/** The saved setting as the form begins with it. */
 export function toDraft(config: StopHoursConfig): StopHoursDraft {
   return {
     daylight: config.daylight,
@@ -59,6 +63,7 @@ export function parseMargin(text: string): number | null {
   return value >= MIN_MARGIN && value <= MAX_MARGIN ? value : null;
 }
 
+/** A setting that can be sent, or why there is none. */
 export type DraftResult = { ok: true; config: StopHoursConfig } | { ok: false; problem: string };
 
 /** The setting to send, or what is wrong with the form, in words. (The server checks all of it again.) */
@@ -217,6 +222,7 @@ export interface Segment {
   to: number;
 }
 
+/** The minutes of a day, which is as long as the strip is. */
 export const DAY_MINUTES = 1440;
 
 /** The minutes after local midnight of an instant, by a zone's clock. */

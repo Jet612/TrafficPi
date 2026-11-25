@@ -71,6 +71,7 @@ def _not_by_index(column: InstrumentedAttribute[str]) -> ColumnElement[str]:
 
 
 def _event_row(r: Event) -> EventRow:
+    """An event as plain data, which can be used after its session has ended."""
     return EventRow(
         r.id,
         r.occurred_at,
@@ -93,6 +94,8 @@ def _event_row(r: Event) -> EventRow:
 
 @dataclass(frozen=True, slots=True)
 class EventRow:
+    """An event as it is read back, a count or a stop. What does not apply to its type is None."""
+
     id: int
     occurred_at: int  # ms since the epoch, UTC
     type: str
@@ -138,6 +141,10 @@ class SpeedRow(NamedTuple):
 
 
 class CountRow(NamedTuple):
+    """How many vehicles of one kind crossed one line one way in a minute (``minute_counts``) or in
+    a quarter of an hour (``quarter_counts``), from ``bucket_start`` on.
+    """
+
     bucket_start: int  # s since the epoch, UTC, aligned to a minute
     line_id: str
     direction: int
@@ -147,6 +154,8 @@ class CountRow(NamedTuple):
 
 @dataclass(frozen=True, slots=True)
 class TrailRow:
+    """A saved trail, with its path still packed."""
+
     id: int
     started_at: int  # ms since the epoch, UTC
     ended_at: int
@@ -158,6 +167,8 @@ class TrailRow:
 
 @dataclass(frozen=True, slots=True)
 class UserRow:
+    """Someone who can log in, with the hash that their password is checked against."""
+
     id: int
     username: str
     password_hash: str
@@ -512,6 +523,7 @@ class Store:
         current = self.current_calibration()
 
         def number(key: str, missing: float = -1.0) -> ColumnElement[float]:
+            """A number in the event's details, or ``missing`` if it is not there."""
             return func.coalesce(details[key].as_float(), missing)
 
         def in_force(key: str) -> ColumnElement[float]:
@@ -685,6 +697,7 @@ class Store:
             return _event_row(row)
 
     def event_count(self) -> int:
+        """How many events this camera has, of every type."""
         with self._session() as s:
             return s.execute(
                 select(func.count(Event.id)).where(Event.camera_id == self.camera_id)
@@ -830,6 +843,7 @@ class Store:
             )
 
     def health_count(self) -> int:
+        """How many minutes of health this camera has."""
         with self._session() as s:
             return s.execute(
                 select(func.count())
@@ -910,12 +924,14 @@ class Store:
         )
 
     def set_trail_settings(self, settings: TrailSettings) -> None:
+        """Keep all of them together, for the vision service to read when it is told to reload."""
         self.set_settings(trail_values(settings))
 
     def get_evidence_settings(self) -> EvidenceSettings:
         """Whether evidence is kept, how long and how much; unusable stored values are ignored."""
 
         def whole(key: str, default: int, low: int, high: int) -> int:
+            """A stored whole number within these limits, or the default."""
             value = self.get_setting(key, default)
             usable = isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
             return value if usable else default
@@ -940,6 +956,7 @@ class Store:
         )
 
     def set_evidence_settings(self, settings: EvidenceSettings) -> None:
+        """Keep all of them together, for the vision service to read when it is told to reload."""
         self.set_settings(evidence_values(settings))
 
     def get_stop_hours(self) -> StopHours:
@@ -947,6 +964,9 @@ class Store:
         return read_stop_hours(self.get_setting)
 
     def set_stop_hours(self, hours: StopHours) -> None:
+        """Keep both limits together. A place that is not given is stored as null, over any there
+        was.
+        """
         self.set_settings(
             {
                 sh.DAYLIGHT_KEY: hours.daylight,
@@ -963,11 +983,15 @@ class Store:
     # --- settings and profile --------------------------------------------------------------
 
     def get_setting(self, key: str, default: Any = None) -> Any:
+        """What is stored under ``key``, or ``default`` if nothing is. A stored null is None, not
+        the default.
+        """
         with self._session() as s:
             row = s.get(Setting, key)
             return default if row is None else row.value
 
     def set_setting(self, key: str, value: Any) -> None:
+        """Save one setting in a transaction of its own (``set_settings`` saves several in one)."""
         self.set_settings({key: value})
 
     def set_settings(self, values: Mapping[str, Any]) -> None:
@@ -1021,6 +1045,9 @@ class Store:
     # --- users -----------------------------------------------------------------------------
 
     def create_user(self, username: str, password_hash: str, *, now_ms: int | None = None) -> int:
+        """Add someone who can log in, and return their id; a name that is taken is an
+        ``IntegrityError``.
+        """
         now = WallClock().now_ms() if now_ms is None else now_ms
         with self._session() as s:
             user = User(username=username, password_hash=password_hash, created_at=now)
@@ -1029,11 +1056,13 @@ class Store:
             return user.id
 
     def get_user(self, username: str) -> UserRow | None:
+        """The user with exactly this name, or None."""
         with self._session() as s:
             user = s.execute(select(User).where(User.username == username)).scalar_one_or_none()
             return None if user is None else UserRow(user.id, user.username, user.password_hash)
 
     def set_password_hash(self, username: str, password_hash: str) -> bool:
+        """Give a user a new password hash; False if there is no such user."""
         with self._session() as s:
             user = s.execute(select(User).where(User.username == username)).scalar_one_or_none()
             if user is None:
@@ -1042,6 +1071,7 @@ class Store:
             return True
 
     def user_count(self) -> int:
+        """How many people can log in; 0 until the first account is made."""
         with self._session() as s:
             return s.execute(select(func.count(User.id))).scalar_one()
 

@@ -2,6 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef } from "react";
 
+/** What is asked before changes are lost. */
 export const LEAVE_MESSAGE = "This page has changes that are not saved. Leave without saving them?";
 
 interface Unsaved {
@@ -34,6 +35,7 @@ export function UnsavedProvider({ children }: { children: React.ReactNode }) {
   return <UnsavedContext.Provider value={value}>{children}</UnsavedContext.Provider>;
 }
 
+/** The unsaved changes of the page. Throws where there is no `UnsavedProvider` above. */
 export function useUnsaved(): Unsaved {
   const value = useContext(UnsavedContext);
   if (!value) throw new Error("useUnsaved needs an UnsavedProvider above it");

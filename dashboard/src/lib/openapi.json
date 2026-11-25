@@ -64,6 +64,7 @@
         "type": "object"
       },
       "AuthState": {
+        "description": "The answer of ``GET /api/auth/state``, which needs no login.",
         "properties": {
           "configured": {
             "title": "Configured",
@@ -77,6 +78,7 @@
         "type": "object"
       },
       "BackupInfo": {
+        "description": "The newest backup in the data directory's own folder, in ``StatusResponse``.",
         "properties": {
           "at_ms": {
             "title": "At Ms",
@@ -100,6 +102,7 @@
         "type": "object"
       },
       "CalibrationAnswer": {
+        "description": "The answer of ``POST /api/calibration/report``: the report, or why there is none.",
         "properties": {
           "ok": {
             "title": "Ok",
@@ -342,6 +345,7 @@
         "type": "object"
       },
       "CalibrationProbeResult": {
+        "description": "What the calibration is at a place that was asked about, in ``CalibrationReport``.",
         "properties": {
           "believed": {
             "title": "Believed",
@@ -408,6 +412,7 @@
         "type": "object"
       },
       "CalibrationReport": {
+        "description": "What follows from a calibration, in ``CalibrationAnswer``.",
         "properties": {
           "centre_error_pct": {
             "anyOf": [
@@ -618,6 +623,7 @@
         "type": "object"
       },
       "DayOutcomes": {
+        "description": "The passes on one local day, in ``StopStats``.",
         "properties": {
           "date": {
             "title": "Date",
@@ -667,6 +673,7 @@
         "type": "object"
       },
       "DiskStatus": {
+        "description": "The disk that the data is on, in ``StatusResponse`` (a gigabyte is 10^9 bytes).",
         "properties": {
           "free_gb": {
             "title": "Free Gb",
@@ -690,6 +697,7 @@
         "type": "object"
       },
       "EventOut": {
+        "description": "A count or a stop in the answer of ``GET /api/events``; null for what it does not have.",
         "properties": {
           "direction": {
             "anyOf": [
@@ -959,6 +967,7 @@
         "type": "object"
       },
       "HealthSummary": {
+        "description": "The whole period in a few figures, in ``SystemHistory``.",
         "properties": {
           "camera_up_percent": {
             "anyOf": [
@@ -1004,6 +1013,7 @@
         "type": "object"
       },
       "HourCount": {
+        "description": "The vehicles counted in one hour of today, in ``TodaySummary``.",
         "properties": {
           "count": {
             "title": "Count",
@@ -1027,6 +1037,7 @@
         "type": "object"
       },
       "HourOutcomes": {
+        "description": "The passes in one hour of the day, in ``StopStats``.",
         "properties": {
           "did_not_stop": {
             "title": "Did Not Stop",
@@ -1060,6 +1071,7 @@
         "type": "object"
       },
       "KindOutcomes": {
+        "description": "The passes of one kind of vehicle, in ``StopStats``.",
         "properties": {
           "did_not_stop": {
             "title": "Did Not Stop",
@@ -1093,6 +1105,7 @@
         "type": "object"
       },
       "LineDirections": {
+        "description": "The vehicles one counting line counted in one bucket, in ``SeriesPoint``.",
         "properties": {
           "forward": {
             "title": "Forward",
@@ -1111,6 +1124,7 @@
         "type": "object"
       },
       "LineTotals": {
+        "description": "The vehicles one counting line counted, in ``TodaySummary`` and ``TrafficStats``.",
         "properties": {
           "by_class": {
             "additionalProperties": {
@@ -1147,6 +1161,7 @@
         "type": "object"
       },
       "LoginRequest": {
+        "description": "The body of ``POST /api/auth/login``.",
         "properties": {
           "password": {
             "maxLength": 256,
@@ -1169,6 +1184,7 @@
         "type": "object"
       },
       "MailAddressBody": {
+        "description": "The body of ``POST /api/mail/recipients``.",
         "properties": {
           "address": {
             "maxLength": 300,
@@ -1199,6 +1215,7 @@
         "type": "object"
       },
       "MailPreview": {
+        "description": "The answer of ``GET /api/mail/preview``: the mail as it would be made now.",
         "properties": {
           "html": {
             "title": "Html",
@@ -1222,6 +1239,7 @@
         "type": "object"
       },
       "MailRecipientOut": {
+        "description": "Someone who gets the daily email, in ``MailState``.",
         "properties": {
           "added_at": {
             "title": "Added At",
@@ -1420,6 +1438,7 @@
         "type": "object"
       },
       "MailState": {
+        "description": "Everything about the daily email: the answer of ``GET /api/mail``, and of each change under\nit.",
         "properties": {
           "key_set": {
             "title": "Key Set",
@@ -1497,6 +1516,7 @@
         "type": "object"
       },
       "MailTestResult": {
+        "description": "The answer of ``POST /api/mail/recipients/{recipient_id}/test``.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -1515,6 +1535,7 @@
         "type": "object"
       },
       "Me": {
+        "description": "The answer of ``GET /api/auth/me``: who is logged in, and what they may watch from here.",
         "properties": {
           "live_video": {
             "default": true,
@@ -1690,6 +1711,7 @@
         "type": "object"
       },
       "ProfileOut": {
+        "description": "The answer of ``GET /api/profile``: the profile as it is saved.",
         "properties": {
           "problem": {
             "anyOf": [
@@ -1731,6 +1753,7 @@
         "type": "object"
       },
       "ProfileSaved": {
+        "description": "The answer of ``PUT /api/profile``, whose body is the profile itself.",
         "properties": {
           "version": {
             "title": "Version",
@@ -1749,6 +1772,7 @@
         "type": "object"
       },
       "ReferenceSaved": {
+        "description": "The answer of ``POST /api/profile/reference``.",
         "properties": {
           "reference_at": {
             "title": "Reference At",
@@ -1787,6 +1811,7 @@
         "type": "object"
       },
       "SeriesPoint": {
+        "description": "A minute, an hour or a local day in the answer of ``GET /api/stats/series``.",
         "properties": {
           "by_class": {
             "additionalProperties": {
@@ -1919,6 +1944,7 @@
         "type": "object"
       },
       "SignOutcomes": {
+        "description": "The passes at one stop sign, in ``StopStats``; the id is empty for events that have none.",
         "properties": {
           "did_not_stop": {
             "title": "Did Not Stop",
@@ -1952,6 +1978,7 @@
         "type": "object"
       },
       "SpeedBin": {
+        "description": "One bar of the histogram, in ``SpeedStats``.",
         "properties": {
           "count": {
             "title": "Count",
@@ -1975,6 +2002,7 @@
         "type": "object"
       },
       "SpeedDay": {
+        "description": "The speeds on one local day, in ``SpeedStats``.",
         "properties": {
           "count": {
             "title": "Count",
@@ -2090,6 +2118,7 @@
         "type": "object"
       },
       "SpeedHour": {
+        "description": "The speeds in one hour of the day, in ``SpeedStats``.",
         "properties": {
           "count": {
             "title": "Count",
@@ -2132,6 +2161,7 @@
         "type": "object"
       },
       "SpeedKind": {
+        "description": "The speeds of one kind of vehicle, in ``SpeedStats``.",
         "properties": {
           "figures": {
             "anyOf": [
@@ -2156,6 +2186,7 @@
         "type": "object"
       },
       "SpeedLine": {
+        "description": "The speeds at one counting line, in ``SpeedStats``.",
         "properties": {
           "counted": {
             "title": "Counted",
@@ -2318,6 +2349,7 @@
         "type": "object"
       },
       "StatusResponse": {
+        "description": "The answer of ``GET /api/status``: how the services and the machine are now.",
         "properties": {
           "api_uptime_s": {
             "title": "Api Uptime S",
@@ -2587,6 +2619,7 @@
         "type": "object"
       },
       "StopHoursState": {
+        "description": "The answer of ``GET /api/stops/hours``: what is saved, and what it means now.",
         "properties": {
           "config": {
             "$ref": "#/components/schemas/StopHoursConfig"
@@ -2815,6 +2848,7 @@
         "type": "object"
       },
       "StopReviews": {
+        "description": "What people have made of the passes of the period, in ``StopStats``.",
         "properties": {
           "confirmed": {
             "title": "Confirmed",
@@ -3086,6 +3120,7 @@
         "type": "object"
       },
       "StopSummary": {
+        "description": "The answer of ``GET /api/stops/summary``: the stop events of a range, by their outcome.",
         "properties": {
           "from_ms": {
             "title": "From Ms",
@@ -3221,6 +3256,7 @@
         "type": "object"
       },
       "SystemHistory": {
+        "description": "The answer of ``GET /api/system/history``: how the machine was.",
         "properties": {
           "bucket_s": {
             "title": "Bucket S",
@@ -3336,6 +3372,7 @@
         "type": "object"
       },
       "TodaySummary": {
+        "description": "The answer of ``GET /api/stats/today``: the vehicles counted on this local day so far.",
         "properties": {
           "by_class": {
             "additionalProperties": {
@@ -3388,6 +3425,7 @@
         "type": "object"
       },
       "TrafficDay": {
+        "description": "The vehicles counted on one local day, in ``TrafficStats``.",
         "properties": {
           "by_class": {
             "additionalProperties": {
@@ -3419,6 +3457,7 @@
         "type": "object"
       },
       "TrafficHour": {
+        "description": "The vehicles counted in one hour of the day, in ``TrafficStats``.",
         "properties": {
           "by_class": {
             "additionalProperties": {
@@ -3529,6 +3568,7 @@
         "type": "object"
       },
       "TrafficWeekday": {
+        "description": "The vehicles counted on one day of the week, in ``TrafficStats``.",
         "properties": {
           "total": {
             "title": "Total",
@@ -3603,6 +3643,7 @@
         "type": "object"
       },
       "TrailHour": {
+        "description": "The trails that began in one hour of a day, in ``TrailDay``.",
         "properties": {
           "by_kind": {
             "additionalProperties": {
@@ -3639,6 +3680,7 @@
         "type": "object"
       },
       "TrailPath": {
+        "description": "One trail, in ``TrailPaths``.",
         "properties": {
           "ended_at": {
             "title": "Ended At",
@@ -3683,6 +3725,7 @@
         "type": "object"
       },
       "TrailPaths": {
+        "description": "The answer of ``GET /api/trails``: the paths of the trails that began in a range.",
         "properties": {
           "from_ms": {
             "title": "From Ms",
@@ -3764,6 +3807,7 @@
         "type": "object"
       },
       "VisionStatus": {
+        "description": "What the vision service says of itself, in ``StatusResponse``; null for what it does not say,\nwhich is everything while it is ``unreachable``.",
         "properties": {
           "accelerator": {
             "$ref": "#/components/schemas/AcceleratorStatus",
@@ -3848,6 +3892,7 @@
         "type": "object"
       },
       "WeekdayOutcomes": {
+        "description": "The passes on one day of the week, in ``StopStats``.",
         "properties": {
           "did_not_stop": {
             "title": "Did Not Stop",
@@ -3933,6 +3978,7 @@
   "paths": {
     "/api/auth/login": {
       "post": {
+        "description": "Set the session cookie for a name and its password. Too many failures are a 429, and a\n503 says that as many logins as may be are being checked already. Neither the answer nor the\ntime it takes tells whether the name exists.",
         "operationId": "login_api_auth_login_post",
         "requestBody": {
           "content": {
@@ -3964,6 +4010,7 @@
     },
     "/api/auth/logout": {
       "post": {
+        "description": "Take the session cookie away from this browser. Sessions are not kept here, so a copy of\nthe cookie would still hold until it expires or the password is changed.",
         "operationId": "logout_api_auth_logout_post",
         "responses": {
           "204": {
@@ -3975,6 +4022,7 @@
     },
     "/api/auth/me": {
       "get": {
+        "description": "Who is logged in, and whether they may open the live stream from where they are.",
         "operationId": "me_api_auth_me_get",
         "responses": {
           "200": {
@@ -3993,6 +4041,7 @@
     },
     "/api/auth/state": {
       "get": {
+        "description": "Whether anyone can log in yet; public, because the login page says so.",
         "operationId": "auth_state_api_auth_state_get",
         "responses": {
           "200": {
@@ -4011,6 +4060,7 @@
     },
     "/api/calibration/report": {
       "post": {
+        "description": "What follows from a calibration that need not be saved.",
         "operationId": "report_api_calibration_report_post",
         "requestBody": {
           "content": {
@@ -4049,6 +4099,7 @@
     },
     "/api/events": {
       "get": {
+        "description": "Counts and stops, newest first; ``before_id`` pages on.",
         "operationId": "events_api_events_get",
         "parameters": [
           {
@@ -4211,6 +4262,7 @@
     },
     "/api/health": {
       "get": {
+        "description": "Whether the service answers; public.",
         "operationId": "health_api_health_get",
         "responses": {
           "200": {
@@ -4233,6 +4285,7 @@
     },
     "/api/mail": {
       "get": {
+        "description": "The schedule, the recipients, what is missing, and the latest mails.",
         "operationId": "get_state_api_mail_get",
         "responses": {
           "200": {
@@ -4251,6 +4304,7 @@
     },
     "/api/mail/key": {
       "delete": {
+        "description": "Forget the provider's key; none is no error.",
         "operationId": "delete_key_api_mail_key_delete",
         "responses": {
           "200": {
@@ -4267,6 +4321,7 @@
         "summary": "Delete Key"
       },
       "put": {
+        "description": "Keep the provider's key. The 422 for what cannot be one never repeats what was sent.",
         "operationId": "put_key_api_mail_key_put",
         "requestBody": {
           "content": {
@@ -4305,6 +4360,7 @@
     },
     "/api/mail/preview": {
       "get": {
+        "description": "The mail as it would be made now, for the past 24 hours; nothing is sent.",
         "operationId": "preview_api_mail_preview_get",
         "responses": {
           "200": {
@@ -4323,6 +4379,7 @@
     },
     "/api/mail/recipients": {
       "post": {
+        "description": "Add an address; one that is on the list already stays as it is. A full list is a 409.",
         "operationId": "add_recipient_api_mail_recipients_post",
         "requestBody": {
           "content": {
@@ -4361,6 +4418,7 @@
     },
     "/api/mail/recipients/{recipient_id}": {
       "delete": {
+        "description": "Take a recipient off the list; a 404 if there is no such recipient.",
         "operationId": "remove_recipient_api_mail_recipients__recipient_id__delete",
         "parameters": [
           {
@@ -4400,6 +4458,7 @@
     },
     "/api/mail/recipients/{recipient_id}/test": {
       "post": {
+        "description": "Send a test mail to one recipient now, and wait for what becomes of it. Tests that come\ntoo fast are a 429 that says when to try again.",
         "operationId": "send_test_api_mail_recipients__recipient_id__test_post",
         "parameters": [
           {
@@ -4439,6 +4498,7 @@
     },
     "/api/mail/schedule": {
       "put": {
+        "description": "Save the schedule. One that makes no sense is a 422 that says why.",
         "operationId": "put_schedule_api_mail_schedule_put",
         "requestBody": {
           "content": {
@@ -4477,6 +4537,7 @@
     },
     "/api/preview.mjpg": {
       "get": {
+        "description": "The camera's picture as a stream, for as long as the login holds and the service runs. It\nis refused to viewers who come through Cloudflare, unless the owner allows it, and when\n``MAX_PREVIEWS`` are watching.",
         "operationId": "preview_api_preview_mjpg_get",
         "responses": {
           "200": {
@@ -4493,6 +4554,7 @@
     },
     "/api/profile": {
       "get": {
+        "description": "The saved profile; for one that cannot be read, an empty one and the reason.",
         "operationId": "get_profile_api_profile_get",
         "responses": {
           "200": {
@@ -4509,7 +4571,7 @@
         "summary": "Get Profile"
       },
       "put": {
-        "description": "Save the profile. With ``base_version``, the version it was made from: a 409 if another\nhas been saved since, so that two open pages do not undo each other's work.",
+        "description": "Save the profile. With ``base_version``, the version it was made from: a 409 if another\nhas been saved since, so that two open pages do not undo each other's work. The vision\nservice is told to read it.",
         "operationId": "put_profile_api_profile_put",
         "parameters": [
           {
@@ -4625,6 +4687,7 @@
     },
     "/api/profile/reference.jpg": {
       "get": {
+        "description": "The picture that the profile is drawn on; a 404 until one is kept.",
         "operationId": "get_reference_api_profile_reference_jpg_get",
         "responses": {
           "200": {
@@ -4641,6 +4704,7 @@
     },
     "/api/settings": {
       "get": {
+        "description": "Everything on the Setup page, with the default for what was never saved or cannot be\nused.",
         "operationId": "get_settings_api_settings_get",
         "responses": {
           "200": {
@@ -4657,6 +4721,7 @@
         "summary": "Get Settings"
       },
       "put": {
+        "description": "Save every setting at once, and tell the vision service to read them (if it cannot be\nreached they are saved all the same).",
         "operationId": "put_settings_api_settings_put",
         "requestBody": {
           "content": {
@@ -4695,6 +4760,7 @@
     },
     "/api/snapshot.jpg": {
       "get": {
+        "description": "A still of what the camera sees now; a 503 if the vision service does not give one.",
         "operationId": "snapshot_api_snapshot_jpg_get",
         "responses": {
           "200": {
@@ -4711,6 +4777,7 @@
     },
     "/api/stats/series": {
       "get": {
+        "description": "The vehicles counted in each minute, hour or local day of a range. The finer the bucket,\nthe shorter the range may be.",
         "operationId": "stats_series_api_stats_series_get",
         "parameters": [
           {
@@ -4902,6 +4969,7 @@
     },
     "/api/stats/today": {
       "get": {
+        "description": "The vehicles counted on this local day so far.",
         "operationId": "stats_today_api_stats_today_get",
         "responses": {
           "200": {
@@ -4963,6 +5031,7 @@
     },
     "/api/status": {
       "get": {
+        "description": "How the two services, the disk and the backups are. A vision service that does not answer\nis told as ``unreachable``, not as an error.",
         "operationId": "status_api_status_get",
         "responses": {
           "200": {
@@ -5122,6 +5191,7 @@
     },
     "/api/stops/hours": {
       "get": {
+        "description": "When stop signs are judged, as it is saved, and what that means now.",
         "operationId": "get_state_api_stops_hours_get",
         "responses": {
           "200": {
@@ -5138,6 +5208,7 @@
         "summary": "Get State"
       },
       "put": {
+        "description": "Save when stop signs are judged, and tell the vision service to read it.",
         "operationId": "put_state_api_stops_hours_put",
         "requestBody": {
           "content": {
@@ -5176,6 +5247,7 @@
     },
     "/api/stops/hours/check": {
       "post": {
+        "description": "What a setting that is not saved would mean now.",
         "operationId": "check_api_stops_hours_check_post",
         "requestBody": {
           "content": {
@@ -5399,6 +5471,7 @@
     },
     "/api/system/history": {
       "get": {
+        "description": "How the machine was over the past ``hours`` hours, 30 days at most.",
         "operationId": "system_history_view_api_system_history_get",
         "parameters": [
           {

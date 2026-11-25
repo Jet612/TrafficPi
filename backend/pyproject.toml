@@ -49,7 +49,15 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF"]
+select = [
+    "E", "F", "W", "I", "UP", "B", "SIM", "C4", "PTH", "RUF",
+    "D100", "D101", "D102", "D103",  # every public name has a docstring
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+"typings/**" = ["D"]
+"trafficpi/db/migrations/**" = ["D"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

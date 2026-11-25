@@ -16,22 +16,28 @@ from trafficpi.vision.tracker import iou_matrix
 
 @dataclass(slots=True)
 class LogSummary:
+    """What one of the two logs holds, over the frames that both have."""
+
     label: str
     frames: int = 0
     detections: Counter[str] = field(default_factory=Counter)
     score_sum: defaultdict[str, float] = field(default_factory=lambda: defaultdict(float))
 
     def mean_score(self, label: str) -> float:
+        """The mean score of one kind of object; 0 if it was never seen."""
         n = self.detections[label]
         return self.score_sum[label] / n if n else 0.0
 
     @property
     def total(self) -> int:
+        """Detections of every kind."""
         return sum(self.detections.values())
 
 
 @dataclass(slots=True)
 class Comparison:
+    """How far two logs of the same footage agree."""
+
     a: LogSummary
     b: LogSummary
     frames_compared: int = 0
@@ -43,16 +49,21 @@ class Comparison:
 
     @property
     def mean_score_delta(self) -> float:
+        """How much higher b scores what both saw, on average; 0 if that is nothing."""
         return self.score_delta_sum / self.matched if self.matched else 0.0
 
     @property
     def mean_iou(self) -> float:
+        """How well the boxes of what both saw overlap, on average; 0 if that is nothing."""
         return self.iou_sum / self.matched if self.matched else 0.0
 
 
 def _match(
     a: list[Detection], b: list[Detection], min_iou: float
 ) -> list[tuple[Detection, Detection, float]]:
+    """The pairs of one frame's detections that are the same object (one class, and an overlap of at
+    least ``min_iou``), each with its overlap.
+    """
     if not a or not b:
         return []
     iou = iou_matrix([(d.x0, d.y0, d.x1, d.y1) for d in a], [(d.x0, d.y0, d.x1, d.y1) for d in b])
@@ -101,6 +112,7 @@ def compare_logs(
 
 
 def format_comparison(c: Comparison) -> str:
+    """The comparison as lines of text, for a terminal."""
     labels = sorted(set(c.a.detections) | set(c.b.detections))
     lines = [
         f"compared {c.frames_compared} frames",

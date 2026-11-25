@@ -32,6 +32,7 @@ export function LiveProvider({ onRefused, children }: { onRefused: () => void; c
   return <LiveContext.Provider value={client}>{children}</LiveContext.Provider>;
 }
 
+/** The page's live socket. Throws where there is no `LiveProvider` above. */
 export function useLiveClient(): LiveClient {
   const client = useContext(LiveContext);
   if (!client) throw new Error("useLiveClient needs a LiveProvider above it");

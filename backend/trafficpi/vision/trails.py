@@ -113,6 +113,8 @@ def decode_path(blob: bytes) -> TrailPoints:
 
 @dataclass(frozen=True, slots=True)
 class TrailConfig:
+    """Which tracks are followed, and which of their paths are worth keeping."""
+
     classes: frozenset[str] = trail_classes()
     sample_interval_ms: int = SAMPLE_INTERVAL_MS
     min_extent: float = MIN_EXTENT
@@ -217,6 +219,7 @@ class TrailRecorder:
         current.ys.append(current.last_y)
 
     def _finish(self, current: _Open) -> list[FinishedTrail]:
+        """The path as it is stored; an empty list if it has too few points or went nowhere."""
         cfg = self.config
         # The last position is always part of the path, even if it fell between two samples.
         end_offset = max(

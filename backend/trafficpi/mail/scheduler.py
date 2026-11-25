@@ -20,10 +20,19 @@ FIRST_LOOK_AFTER_S = 10.0  # after the start, so that the service has settled
 
 
 class Ticker(Protocol):
-    def tick(self) -> object: ...
+    """What the thread calls: the daily email's service, or a stand-in for it."""
+
+    def tick(self) -> object:
+        """Take one look. The thread that calls it does nothing else meanwhile."""
+        ...
 
 
 class MailScheduler:
+    """Calls the service's ``tick`` every ``every_s`` seconds, on a thread of its own. The first
+    look comes after ``first_after_s``: the shorter of 10 seconds and ``every_s``, if it is not
+    given.
+    """
+
     def __init__(
         self, service: Ticker, every_s: float = TICK_S, *, first_after_s: float | None = None
     ) -> None:
@@ -36,6 +45,9 @@ class MailScheduler:
         self._thread: threading.Thread | None = None
 
     def start(self) -> None:
+        """Start the thread; nothing happens if it runs already. Not after ``stop``: it would end at
+        once.
+        """
         if self._thread is not None:
             return
         self._thread = threading.Thread(target=self._run, name="mail-scheduler", daemon=True)
@@ -50,6 +62,7 @@ class MailScheduler:
             self._thread = None
 
     def _run(self) -> None:
+        """The thread: wait, look, and so on until it is asked to stop."""
         wait = self._first_after_s
         while not self._stop.wait(wait):
             wait = self._every_s

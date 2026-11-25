@@ -1,7 +1,12 @@
 import { parseLiveMessage, type LiveState } from "./types";
 
+/**
+ * How the socket is: `retrying` after it was lost, `paused` while the page is hidden, `closed` once
+ * it has been stopped.
+ */
 export type Connection = "connecting" | "open" | "retrying" | "paused" | "closed";
 
+/** All that is known from the live socket at one moment. */
 export interface LiveSnapshot {
   connection: Connection;
   /** The newest state message. Kept while reconnecting, so the picture does not vanish at once. */
@@ -19,6 +24,7 @@ export interface SocketLike {
   close(): void;
 }
 
+/** Where the socket is, and what a test puts in place of the browser's. */
 export interface LiveClientOptions {
   url: () => string;
   createSocket?: (url: string) => SocketLike;

@@ -12,6 +12,10 @@ import { RECORDING_FORMAT, type LiveRecording, type Recording } from "./recordin
 /** A path under /api/ that ends in a file name (snapshot.jpg, clip.mp4, counts.csv) is a file on the site. */
 const isFile = (pathname: string) => /\.[a-z0-9]+$/i.test(pathname);
 
+/**
+ * Put the recording in place of the Pi, before the dashboard's first request. `recordedAt` (ms) is
+ * the time the page's clock begins at; null leaves the clock as it is.
+ */
 export function installDemo(recordedAt: number | null): void {
   if (typeof window === "undefined") return;
   if (recordedAt !== null) shiftClock(recordedAt);

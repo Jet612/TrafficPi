@@ -199,6 +199,7 @@ export function formatMegabytes(mb: number): string {
   return mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb)} MB`;
 }
 
+/** A number that is a percentage already, as text: "12%". */
 export function formatPercent(value: number, digits = 0): string {
   return `${value.toFixed(digits)}%`;
 }
@@ -210,6 +211,7 @@ export function shareText(part: number, whole: number): string {
   return percent < 0.5 ? "<1%" : `${Math.round(percent)}%`;
 }
 
+/** "81 °C": a temperature to a whole degree. */
 export function formatTemperature(celsius: number): string {
   return `${celsius.toFixed(0)} °C`;
 }

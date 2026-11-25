@@ -2,6 +2,7 @@ import type { LiveSnapshot } from "./live";
 import { describeThrottle } from "./severity";
 import type { StatusLevel } from "@/components/ui/status";
 
+/** What the pill in the header says. */
 export interface HeaderStatus {
   level: StatusLevel;
   /** The state, in words. This is what a screen reader announces when it changes. */

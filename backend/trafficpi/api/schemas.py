@@ -15,15 +15,21 @@ from trafficpi.core.trail_settings import MAX_KEEP_DAYS
 
 
 class LoginRequest(BaseModel):
+    """The body of ``POST /api/auth/login``."""
+
     username: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
 
 
 class AuthState(BaseModel):
+    """The answer of ``GET /api/auth/state``, which needs no login."""
+
     configured: bool  # whether an admin password has been set yet
 
 
 class Me(BaseModel):
+    """The answer of ``GET /api/auth/me``: who is logged in, and what they may watch from here."""
+
     username: str
     # Whether the request came through Cloudflare, and whether this viewer may open
     # the continuous live stream: always on the LAN, and from outside only if the owner allowed it.
@@ -32,6 +38,8 @@ class Me(BaseModel):
 
 
 class LineTotals(BaseModel):
+    """The vehicles one counting line counted, in ``TodaySummary`` and ``TrafficStats``."""
+
     id: str
     name: str
     forward: int  # crossings from the left to the right of the line's own direction
@@ -40,12 +48,16 @@ class LineTotals(BaseModel):
 
 
 class HourCount(BaseModel):
+    """The vehicles counted in one hour of today, in ``TodaySummary``."""
+
     t: int  # start of the hour, ms since the epoch
     hour: int  # local hour of day, 0-23
     count: int
 
 
 class TodaySummary(BaseModel):
+    """The answer of ``GET /api/stats/today``: the vehicles counted on this local day so far."""
+
     date: str  # local date, YYYY-MM-DD
     timezone: str
     total: int
@@ -56,11 +68,15 @@ class TodaySummary(BaseModel):
 
 
 class LineDirections(BaseModel):
+    """The vehicles one counting line counted in one bucket, in ``SeriesPoint``."""
+
     forward: int
     reverse: int
 
 
 class SeriesPoint(BaseModel):
+    """A minute, an hour or a local day in the answer of ``GET /api/stats/series``."""
+
     t: int  # start of the bucket, ms since the epoch
     local: str  # the same instant in the configured time zone, ISO 8601
     total: int
@@ -69,6 +85,8 @@ class SeriesPoint(BaseModel):
 
 
 class EventOut(BaseModel):
+    """A count or a stop in the answer of ``GET /api/events``; null for what it does not have."""
+
     id: int
     t: int  # ms since the epoch
     type: str
@@ -120,6 +138,8 @@ class StopTotals(BaseModel):
 
 
 class StopSummary(BaseModel):
+    """The answer of ``GET /api/stops/summary``: the stop events of a range, by their outcome."""
+
     from_ms: int
     to_ms: int
     outcomes: list[
@@ -137,6 +157,8 @@ class OutcomeCounts(BaseModel):
 
 
 class HourOutcomes(OutcomeCounts):
+    """The passes in one hour of the day, in ``StopStats``."""
+
     hour: int  # local hour of the day, 0 to 23, over every day of the period
 
 
@@ -152,20 +174,28 @@ class SpeedEstimate(BaseModel):
 
 
 class DayOutcomes(OutcomeCounts):
+    """The passes on one local day, in ``StopStats``."""
+
     date: str  # the local day, YYYY-MM-DD
     t: int  # when that local day began, ms since the epoch
     fastest: SpeedEstimate | None  # the fastest that day; None if no pass of it had a speed
 
 
 class WeekdayOutcomes(OutcomeCounts):
+    """The passes on one day of the week, in ``StopStats``."""
+
     weekday: int  # 0 is Monday, 6 is Sunday
 
 
 class KindOutcomes(OutcomeCounts):
+    """The passes of one kind of vehicle, in ``StopStats``."""
+
     label: str  # the kind of vehicle
 
 
 class SignOutcomes(OutcomeCounts):
+    """The passes at one stop sign, in ``StopStats``; the id is empty for events that have none."""
+
     sign: str  # the stop sign's id (the name is in the profile)
 
 
@@ -185,6 +215,8 @@ class StopTiming(BaseModel):
 
 
 class StopReviews(BaseModel):
+    """What people have made of the passes of the period, in ``StopStats``."""
+
     confirmed: int  # passes a person agreed with
     false_alarms: int  # passes a person called false alarms (left out of every count above)
     waiting: int  # passes that need a look (not a clean stop) and have not had one
@@ -225,6 +257,8 @@ class SpeedFigures(BaseModel):
 
 
 class SpeedBin(BaseModel):
+    """One bar of the histogram, in ``SpeedStats``."""
+
     low: float  # a bar of the histogram: from here (inclusive)
     high: float  # to here (exclusive), in the units shown
     count: int
@@ -239,15 +273,21 @@ class SpeedPeriod(BaseModel):
 
 
 class SpeedHour(SpeedPeriod):
+    """The speeds in one hour of the day, in ``SpeedStats``."""
+
     hour: int  # local hour of the day, 0 to 23, over every day of the period
 
 
 class SpeedDay(SpeedPeriod):
+    """The speeds on one local day, in ``SpeedStats``."""
+
     date: str  # the local day, YYYY-MM-DD
     t: int  # when that local day began, ms since the epoch
 
 
 class SpeedLine(BaseModel):
+    """The speeds at one counting line, in ``SpeedStats``."""
+
     line: str  # the counting line's id
     name: str  # its name now; empty if it has been deleted
     counted: int  # vehicles it counted in the period, measured or not
@@ -255,6 +295,8 @@ class SpeedLine(BaseModel):
 
 
 class SpeedKind(BaseModel):
+    """The speeds of one kind of vehicle, in ``SpeedStats``."""
+
     label: str  # the kind of vehicle
     figures: SpeedFigures | None
 
@@ -285,12 +327,16 @@ class SpeedStats(BaseModel):
 
 
 class TrafficHour(BaseModel):
+    """The vehicles counted in one hour of the day, in ``TrafficStats``."""
+
     hour: int  # local hour of the day, 0 to 23, over every day of the period
     total: int
     by_class: dict[str, int]
 
 
 class TrafficDay(BaseModel):
+    """The vehicles counted on one local day, in ``TrafficStats``."""
+
     date: str  # the local day, YYYY-MM-DD
     t: int  # when that local day began, ms since the epoch
     total: int
@@ -298,6 +344,8 @@ class TrafficDay(BaseModel):
 
 
 class TrafficWeekday(BaseModel):
+    """The vehicles counted on one day of the week, in ``TrafficStats``."""
+
     weekday: int  # 0 is Monday, 6 is Sunday
     total: int
 
@@ -326,6 +374,8 @@ class ReviewRequest(BaseModel):
 
 
 class ProfileOut(BaseModel):
+    """The answer of ``GET /api/profile``: the profile as it is saved."""
+
     version: int  # counts saves; 0 when none has been saved
     profile: Profile
     # Why the saved document could not be read, when it could not. The profile above is then an
@@ -335,6 +385,8 @@ class ProfileOut(BaseModel):
 
 
 class ProfileSaved(BaseModel):
+    """The answer of ``PUT /api/profile``, whose body is the profile itself."""
+
     version: int
     vision_notified: bool  # whether the vision service was told to reload
 
@@ -373,6 +425,8 @@ class CalibrationCheckResult(BaseModel):
 
 
 class CalibrationProbeResult(BaseModel):
+    """What the calibration is at a place that was asked about, in ``CalibrationReport``."""
+
     id: str
     metres_per_pixel_along: float | None  # one pixel of a 1280 pixel wide picture, along the road
     metres_per_pixel_across: float | None  # and across it; None beyond the horizon
@@ -391,6 +445,8 @@ class CalibrationGrid(BaseModel):
 
 
 class CalibrationReport(BaseModel):
+    """What follows from a calibration, in ``CalibrationAnswer``."""
+
     id: str  # the name speeds are stored under
     limit_pct: float  # a speed is given only where the error in the direction of travel is below
     centre_error_pct: float | None  # along the road, at the middle of the rectangle
@@ -400,12 +456,16 @@ class CalibrationReport(BaseModel):
 
 
 class CalibrationAnswer(BaseModel):
+    """The answer of ``POST /api/calibration/report``: the report, or why there is none."""
+
     ok: bool
     problem: str | None  # why the calibration cannot be used, when it cannot
     report: CalibrationReport | None
 
 
 class ReferenceSaved(BaseModel):
+    """The answer of ``POST /api/profile/reference``."""
+
     reference_at: int  # ms since the epoch
 
 
@@ -489,6 +549,8 @@ class StopHoursStatus(BaseModel):
 
 
 class StopHoursState(BaseModel):
+    """The answer of ``GET /api/stops/hours``: what is saved, and what it means now."""
+
     config: StopHoursConfig
     status: StopHoursStatus
 
@@ -501,6 +563,8 @@ class StopHoursSaved(StopHoursState):
 
 
 class TrailHour(BaseModel):
+    """The trails that began in one hour of a day, in ``TrailDay``."""
+
     t: int  # ms since the epoch: when the hour began
     end: int  # and when it ended: an hour on, or sooner where the day ends
     hour: int  # on the local clock, 0 to 23 (twice, for the hour that repeats when clocks go back)
@@ -520,6 +584,8 @@ class TrailDay(BaseModel):
 
 
 class TrailPath(BaseModel):
+    """One trail, in ``TrailPaths``."""
+
     id: int
     started_at: int  # ms since the epoch
     ended_at: int
@@ -529,6 +595,8 @@ class TrailPath(BaseModel):
 
 
 class TrailPaths(BaseModel):
+    """The answer of ``GET /api/trails``: the paths of the trails that began in a range."""
+
     from_ms: int
     to_ms: int
     total: int  # how many trails matched
@@ -538,6 +606,8 @@ class TrailPaths(BaseModel):
 
 
 class DiskStatus(BaseModel):
+    """The disk that the data is on, in ``StatusResponse`` (a gigabyte is 10^9 bytes)."""
+
     free_gb: float
     total_gb: float
     used_percent: float
@@ -565,6 +635,10 @@ class AcceleratorStatus(BaseModel):
 
 
 class VisionStatus(BaseModel):
+    """What the vision service says of itself, in ``StatusResponse``; null for what it does not say,
+    which is everything while it is ``unreachable``.
+    """
+
     status: Literal["ok", "camera-offline", "unreachable"]
     fps: float | None = None
     uptime_s: float | None = None
@@ -586,6 +660,8 @@ class DataUsage(BaseModel):
 
 
 class BackupInfo(BaseModel):
+    """The newest backup in the data directory's own folder, in ``StatusResponse``."""
+
     at_ms: int  # when the newest one was made
     size_mb: float
     count: int  # how many are kept in the usual folder
@@ -624,6 +700,8 @@ class HealthEpisode(BaseModel):
 
 
 class HealthSummary(BaseModel):
+    """The whole period in a few figures, in ``SystemHistory``."""
+
     minutes: int
     temp_c_max: float | None = None
     camera_up_percent: float | None = None
@@ -632,6 +710,8 @@ class HealthSummary(BaseModel):
 
 
 class SystemHistory(BaseModel):
+    """The answer of ``GET /api/system/history``: how the machine was."""
+
     from_s: int
     to_s: int
     bucket_s: int  # how long one point is
@@ -642,6 +722,8 @@ class SystemHistory(BaseModel):
 
 
 class StatusResponse(BaseModel):
+    """The answer of ``GET /api/status``: how the services and the machine are now."""
+
     vision: VisionStatus
     disk: DiskStatus
     api_uptime_s: float
@@ -669,6 +751,8 @@ class MailScheduleBody(BaseModel):
 
 
 class MailRecipientOut(BaseModel):
+    """Someone who gets the daily email, in ``MailState``."""
+
     id: int
     address: str
     added_at: int  # ms since the epoch
@@ -695,6 +779,10 @@ class MailSendOut(BaseModel):
 
 
 class MailState(BaseModel):
+    """Everything about the daily email: the answer of ``GET /api/mail``, and of each change under
+    it.
+    """
+
     schedule: MailScheduleBody
     recipients: list[MailRecipientOut]
     key_set: bool  # whether a provider key is stored: the key itself is never given out
@@ -708,6 +796,8 @@ class MailState(BaseModel):
 
 
 class MailAddressBody(BaseModel):
+    """The body of ``POST /api/mail/recipients``."""
+
     address: str = Field(max_length=300)
 
 
@@ -718,11 +808,15 @@ class MailKeyBody(BaseModel):
 
 
 class MailTestResult(BaseModel):
+    """The answer of ``POST /api/mail/recipients/{recipient_id}/test``."""
+
     ok: bool
     detail: str  # the reason, when it did not get through
 
 
 class MailPreview(BaseModel):
+    """The answer of ``GET /api/mail/preview``: the mail as it would be made now."""
+
     subject: str
     text: str
     html: str

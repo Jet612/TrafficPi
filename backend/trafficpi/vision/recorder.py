@@ -28,6 +28,8 @@ LOG_VERSION = 1
 
 @dataclass(frozen=True, slots=True)
 class LoggedFrame:
+    """One frame of a log."""
+
     index: int
     timestamp_ns: int
     detections: list[Detection]
@@ -48,6 +50,7 @@ class DetectionLogWriter:
         self._file.write(json.dumps(record, separators=(",", ":")) + "\n")
 
     def write_frame(self, frame: Frame, detections: list[Detection]) -> None:
+        """Add a frame. Scores and coordinates are kept to four decimals."""
         record: dict[str, Any] = {"type": "frame", "i": frame.index, "t_ns": frame.timestamp_ns}
         if frame.exposure_us is not None:
             record["exp_us"] = frame.exposure_us
@@ -67,6 +70,7 @@ class DetectionLogWriter:
         self._write(record)
 
     def close(self) -> None:
+        """Finish the file."""
         self._file.close()
 
     def __enter__(self) -> Self:
@@ -88,6 +92,7 @@ def read_detection_log(path: Path) -> tuple[dict[str, Any], Iterator[LoggedFrame
         raise ValueError(f"{path} has log version {header.get('version')}, expected {LOG_VERSION}")
 
     def frames() -> Iterator[LoggedFrame]:
+        """The frames, each read as it is asked for. Lines of an unknown type are skipped."""
         with file:
             for line in file:
                 record = json.loads(line)

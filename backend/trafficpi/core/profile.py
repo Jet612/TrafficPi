@@ -84,6 +84,9 @@ def _known_classes(names: list[str] | None) -> list[str] | None:
 
 
 def _known_class_names(names: list[str]) -> list[str]:
+    """The names without repeats; ``ValueError`` if there is none, or one the detector does not
+    know.
+    """
     if not names:
         raise ValueError("must name at least one kind of object (or be null for all)")
     for name in names:
@@ -115,6 +118,11 @@ StopClassList = Annotated[list[str], AfterValidator(_known_class_names)]
 
 
 class _Model(BaseModel):
+    """The base of every part of a profile. A member that is not known is refused; one that is left
+    out gets its value from ``defaults`` before anything is checked, so the members themselves have
+    no defaults.
+    """
+
     model_config = ConfigDict(extra="forbid")
 
     @classmethod
@@ -150,6 +158,7 @@ class CountingLineConfig(_Model):
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
+        """No name, every kind counted, the point on the ground, and the rule's own tuning."""
         return {"name": "", "classes": None, "point": "ground", "margin": None, "persistence": None}
 
     @model_validator(mode="after")
@@ -168,6 +177,7 @@ class ZoneConfig(_Model):
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
+        """Only the name may be left out."""
         return {"name": ""}
 
     @model_validator(mode="after")
@@ -176,6 +186,7 @@ class ZoneConfig(_Model):
         return self
 
     def polygon(self) -> Polygon:
+        """The zone as something a point can be tested against."""
         return Polygon(tuple(self.points))
 
 
@@ -218,6 +229,9 @@ class StopSignConfig(_Model):
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
+        """A sign for ``STOP_KINDS``, crossed from left to right, with the stop-sign rule's own
+        thresholds.
+        """
         return {
             "name": "",
             "direction": 1,
@@ -236,6 +250,7 @@ class StopSignConfig(_Model):
         return self
 
     def polygon(self) -> Polygon:
+        """The approach as something a point can be tested against."""
         return Polygon(tuple(self.approach))
 
 
@@ -256,6 +271,7 @@ class GroundCheckConfig(_Model):
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
+        """Only the name may be left out."""
         return {"name": ""}
 
     @model_validator(mode="after")
@@ -282,10 +298,14 @@ class CalibrationConfig(_Model):
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
+        """A calibration without checks; the corners and the lengths must be given."""
         return {"checks": []}
 
     @model_validator(mode="after")
     def _is_a_rectangle_on_a_road(self) -> Self:
+        """Refuse corners and lengths that no map follows from, with the reason ``rectangle_map``
+        gives.
+        """
         try:
             rectangle_map(self.corners, self.width_m, self.length_m)
         except CalibrationError as exc:
@@ -309,6 +329,7 @@ class Profile(_Model):
 
     @classmethod
     def defaults(cls) -> dict[str, Any]:
+        """Nothing set up: no lines, zones, stop signs or calibration, in the current schema."""
         return {
             "schema_version": SCHEMA_VERSION,
             "lines": [],
@@ -321,6 +342,9 @@ class Profile(_Model):
     @model_validator(mode="before")
     @classmethod
     def _refuse_a_newer_schema(cls, data: Any) -> Any:
+        """Refuse a document from a newer TrafficPi and take an older one for current: all it lacks
+        has a default. A version that is not a whole number is left to the member's own check.
+        """
         version = data.get("schema_version", SCHEMA_VERSION) if isinstance(data, dict) else None
         if isinstance(version, int) and not isinstance(version, bool):
             if version > SCHEMA_VERSION:
@@ -340,6 +364,9 @@ class Profile(_Model):
 
     @model_validator(mode="after")
     def _ids_are_unique(self) -> Self:
+        """An id stands for one thing in the whole profile: lines, zones, signs and checks share
+        them.
+        """
         seen: set[str] = set()
         for element in (
             *self.lines,
@@ -365,6 +392,7 @@ def parse_profile(document: Any) -> Profile:
 
 
 def empty_profile() -> Profile:
+    """The profile of a camera nothing has been set up for: the whole picture, nothing counted."""
     return Profile.model_validate({})
 
 
@@ -396,6 +424,7 @@ MAX_REPORTED_PROBLEMS = 5
 
 
 def _where(location: Iterable[str | int]) -> str:
+    """The place of a problem as a path through the document, like ``lines[0].a``."""
     text = ""
     for part in location:
         if isinstance(part, int):

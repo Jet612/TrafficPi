@@ -5,11 +5,13 @@
  * can be tried without a browser. Safari's prefixed names are used when the plain ones are missing.
  */
 
+/** What is asked of an element, by its plain name and by Safari's. */
 export interface FullscreenElement {
   requestFullscreen?: (options?: { navigationUI?: "hide" | "show" | "auto" }) => Promise<void>;
   webkitRequestFullscreen?: () => Promise<void> | void;
 }
 
+/** What is asked of the document, by its plain name and by Safari's. */
 export interface FullscreenDocument {
   fullscreenEnabled?: boolean;
   webkitFullscreenEnabled?: boolean;

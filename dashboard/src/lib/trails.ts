@@ -8,8 +8,10 @@ export interface HourSpan {
   to: number;
 }
 
+/** The two ways to draw trails. */
 export type TrailView = "paths" | "heat";
 
+/** Whether two runs are the same hours. */
 export const sameSpan = (a: HourSpan, b: HourSpan): boolean => a.from === b.from && a.to === b.to;
 
 /** The run from one hour to another, whichever comes first. */
@@ -17,10 +19,12 @@ export function spanBetween(a: number, b: number): HourSpan {
   return { from: Math.min(a, b), to: Math.max(a, b) };
 }
 
+/** The run of every hour of the day. */
 export function allDay(day: Pick<TrailDay, "hours">): HourSpan {
   return { from: 0, to: Math.max(0, day.hours.length - 1) };
 }
 
+/** Whether a run is every hour of the day. */
 export function isAllDay(day: Pick<TrailDay, "hours">, span: HourSpan): boolean {
   return span.from <= 0 && span.to >= day.hours.length - 1;
 }
@@ -125,6 +129,7 @@ export function kindTotals(day: Pick<TrailDay, "hours">, span: HourSpan = allDay
   return totals;
 }
 
+/** How many there are in the hours of a run. */
 export function countIn(counts: readonly number[], span: HourSpan): number {
   let sum = 0;
   for (let index = Math.max(0, span.from); index <= span.to && index < counts.length; index++) sum += counts[index] ?? 0;
@@ -199,6 +204,7 @@ function dayStart(day: string): number | null {
   return back.getUTCFullYear() === year && back.getUTCMonth() === month - 1 && back.getUTCDate() === date ? ms : null;
 }
 
+/** Whether a text is a date, "2026-10-09", and a real one. */
 export const isDay = (text: string): boolean => dayStart(text) !== null;
 
 /** The date `by` days from this one (negative for earlier), or null if the text is not a date. */

@@ -9,6 +9,7 @@ export type OutcomeCounts = StopStats["totals"];
 
 // --- the period ----------------------------------------------------------------------------------
 
+/** The stretches the Data page can show. */
 export type DataPeriod = "today" | "week" | "month" | "quarter" | "all";
 
 /** The stretches to choose from, as local days ending today; 0 asks the server for everything since the first one. */
@@ -20,6 +21,7 @@ export const DATA_PERIODS: readonly { value: DataPeriod; label: string; days: nu
   { value: "all", label: "All time", days: 0, before: null },
 ];
 
+/** How many local days a period is, as the server is asked for it (0: everything). */
 export function periodDays(period: DataPeriod): number {
   return DATA_PERIODS.find((option) => option.value === period)?.days ?? 7;
 }
@@ -37,6 +39,7 @@ export const MIN_SAMPLE = 5;
 /** Below this many vehicles in all, percentages are said to move a lot. */
 export const SMALL_SAMPLE = 20;
 
+/** All the passes, those that could not be told included. */
 export const totalOf = (counts: OutcomeCounts): number => counts.stopped + counts.rolling + counts.did_not_stop + counts.indeterminate;
 
 /** Vehicles that did not stop or rolled through. */
@@ -74,6 +77,7 @@ export function changeInPoints(current: OutcomeCounts, before: OutcomeCounts | n
   return sharesOf(current)[outcome] - sharesOf(before)[outcome];
 }
 
+/** Whether a change is welcome, unwelcome or neither. */
 export type Tone = "good" | "bad" | "neutral";
 
 /** Whether a move of a share is welcome: more stops are, more rolls and misses are not, and what could not be told is neither. */
@@ -260,6 +264,7 @@ const outcomeValues = (counts: Outcomes): Record<string, number> => ({
   indeterminate: counts.indeterminate,
 });
 
+/** The hours of the day as chart rows, with the passes of each outcome. */
 export function outcomeHourRows(byHour: StopStats["by_hour"]): ChartRow[] {
   return byHour.map((row) => ({
     id: `h${row.hour}`,
@@ -270,6 +275,7 @@ export function outcomeHourRows(byHour: StopStats["by_hour"]): ChartRow[] {
   }));
 }
 
+/** The days of the period as chart rows, with the passes of each outcome. */
 export function outcomeDayRows(byDay: StopStats["by_day"]): ChartRow[] {
   return byDay.map((row) => ({
     id: row.date,
@@ -286,10 +292,12 @@ export function classSeries(rows: readonly { by_class: Record<string, number> }[
   return orderedClasses(present).map((name) => ({ key: name, label: classLabel(name), color: classColor(name) }));
 }
 
+/** The hours of the day as chart rows, with the vehicles of each kind. */
 export function trafficHourRows(byHour: TrafficStats["by_hour"]): ChartRow[] {
   return byHour.map((row) => ({ id: `h${row.hour}`, label: hourLabel(row.hour), title: hourRange(row.hour), values: row.by_class, total: row.total }));
 }
 
+/** The days of the period as chart rows, with the vehicles of each kind. */
 export function trafficDayRows(byDay: TrafficStats["by_day"]): ChartRow[] {
   return byDay.map((row) => ({ id: row.date, label: dayLabel(row.date), title: dayTitle(row.date), values: row.by_class, total: row.total }));
 }

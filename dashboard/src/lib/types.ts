@@ -4,62 +4,117 @@ import { parseDrift, type DriftStatus } from "./drift";
 type Schemas = components["schemas"];
 
 // Shapes of the REST API, generated from its OpenAPI schema (scripts/gen_api_types.sh).
+/** Whether anyone can log in yet: `GET /api/auth/state`. */
 export type AuthState = Schemas["AuthState"];
+/** Who is logged in, and what they may watch from here: `GET /api/auth/me`. */
 export type Me = Schemas["Me"];
+/** How the services and the machine are now: `GET /api/status`. */
 export type StatusResponse = Schemas["StatusResponse"];
+/** The accelerator chip, in `VisionStatus`. */
 export type AcceleratorStatus = Schemas["AcceleratorStatus"];
+/** What the data directory holds, in `StatusResponse`. */
 export type DataUsage = Schemas["DataUsage"];
+/** The newest backup, in `StatusResponse`. */
 export type BackupInfo = Schemas["BackupInfo"];
+/** What the installer's memory test found, in `StatusResponse`. */
 export type MemoryTest = Schemas["MemoryTest"];
+/** How the machine was over some hours: `GET /api/system/history`. */
 export type SystemHistory = Schemas["SystemHistory"];
+/** One stretch of time, in `SystemHistory`. */
 export type HealthPoint = Schemas["HealthPoint"];
+/** Something that went on for a while, in `SystemHistory`. */
 export type HealthEpisode = Schemas["HealthEpisode"];
+/** The whole period in a few figures, in `SystemHistory`. */
 export type HealthSummary = Schemas["HealthSummary"];
+/** The vehicles counted on this local day so far: `GET /api/stats/today`. */
 export type TodaySummary = Schemas["TodaySummary"];
+/** What one counting line counted, in `TodaySummary` and `TrafficStats`. */
 export type LineTotals = Schemas["LineTotals"];
+/** A count or a stop, in the answer of `GET /api/events`. */
 export type EventOut = Schemas["EventOut"];
+/** The profile as it is saved: `GET /api/profile`. */
 export type ProfileOut = Schemas["ProfileOut"];
+/** The answer of `PUT /api/profile`. */
 export type ProfileSaved = Schemas["ProfileSaved"];
+/** Whether a document is a usable profile: `POST /api/profile/check`. */
 export type ProfileCheck = Schemas["ProfileCheck"];
+/** The answer of `POST /api/profile/reference`. */
 export type ReferenceSaved = Schemas["ReferenceSaved"];
+/** Everything drawn on the picture: lines, zones, stop signs and the speed calibration. */
 export type Profile = Schemas["Profile"];
+/** A counting line, in `Profile`. */
 export type LineConfig = Schemas["CountingLineConfig"];
+/** A detection zone or an exclusion zone, in `Profile`. */
 export type ZoneConfig = Schemas["ZoneConfig"];
+/** A stop sign, in `Profile`. */
 export type StopSignConfig = Schemas["StopSignConfig"];
 /** The speed calibration: a rectangle on the road with its size, and known distances that test it. */
 export type CalibrationConfig = NonNullable<Profile["calibration"]>;
+/** A known distance, in `CalibrationConfig`. */
 export type CheckConfig = CalibrationConfig["checks"][number];
+/** What follows from a calibration, or why nothing does: `POST /api/calibration/report`. */
 export type CalibrationAnswer = Schemas["CalibrationAnswer"];
+/** What follows from a calibration, in `CalibrationAnswer`. */
 export type CalibrationReport = Schemas["CalibrationReport"];
+/** A place in the picture that the report is asked about. */
 export type CalibrationProbe = Schemas["CalibrationProbe"];
+/** How far a distance can be believed over the picture, in `CalibrationReport`. */
 export type CalibrationGrid = Schemas["CalibrationGrid"];
+/** How fast the vehicles counted over some days were going: `GET /api/stats/speeds`. */
 export type SpeedStats = Schemas["SpeedStats"];
+/** What the vision service measures about the machine, in `VisionStatus` and `LiveState`. */
 export type SystemMetrics = Schemas["SystemMetrics"];
+/** What the vision service says of itself, in `StatusResponse`. */
 export type VisionStatus = Schemas["VisionStatus"];
+/** When the trails of one day began, by the hour: `GET /api/trails/day`. */
 export type TrailDay = Schemas["TrailDay"];
+/** One hour, in `TrailDay`. */
 export type TrailHour = Schemas["TrailHour"];
+/** One vehicle's path, in `TrailPaths`. */
 export type TrailPath = Schemas["TrailPath"];
+/** The paths of the trails that began in a range: `GET /api/trails`. */
 export type TrailPaths = Schemas["TrailPaths"];
+/** The general and storage settings: `GET` and `PUT /api/settings`. */
 export type Settings = Schemas["Settings"];
+/** Everything about the daily email: `GET /api/mail`, and the answer to each change under it. */
 export type MailState = Schemas["MailState"];
+/** When the daily email goes and who it is from, in `MailState`. */
 export type MailSchedule = Schemas["MailScheduleBody"];
+/** Someone who gets the daily email, in `MailState`. */
 export type MailRecipient = Schemas["MailRecipientOut"];
+/** One scheduled mail, in `MailState`. */
 export type MailSend = Schemas["MailSendOut"];
+/** What became of a test mail: `POST /api/mail/recipients/{id}/test`. */
 export type MailTestResult = Schemas["MailTestResult"];
+/** The mail as it would be made now: `GET /api/mail/preview`. */
 export type MailPreview = Schemas["MailPreview"];
+/** What one vehicle did at one stop sign, in the answer of `GET /api/stops`. */
 export type StopOut = Schemas["StopOut"];
+/** The stop events of a range, by their outcome: `GET /api/stops/summary`. */
 export type StopSummary = Schemas["StopSummary"];
+/** The stop events with one outcome, in `StopSummary`. */
 export type StopTotals = Schemas["StopTotals"];
+/** How vehicles did at the stop signs over some days: `GET /api/stats/stops`. */
 export type StopStats = Schemas["StopStats"];
+/** The fastest speed of some passes, in `StopStats`. */
 export type SpeedEstimate = Schemas["SpeedEstimate"];
+/** The vehicles counted over some days: `GET /api/stats/traffic`. */
 export type TrafficStats = Schemas["TrafficStats"];
+/** When stop signs are judged, in `StopHoursState`; the body of `PUT /api/stops/hours`. */
 export type StopHoursConfig = Schemas["StopHoursConfig"];
+/** One range of hours, in `StopHoursConfig`. */
 export type StopHoursRange = Schemas["StopHoursRange"];
+/** The sun on one date, in `StopHoursStatus`. */
 export type StopHoursDay = Schemas["StopHoursDay"];
+/** What the hours mean right now, in `StopHoursState`: `POST /api/stops/hours/check`. */
 export type StopHoursStatus = Schemas["StopHoursStatus"];
+/** When stop signs are judged, and what that means now: `GET /api/stops/hours`. */
 export type StopHoursState = Schemas["StopHoursState"];
+/** The answer of `PUT /api/stops/hours`. */
 export type StopHoursSaved = Schemas["StopHoursSaved"];
+/** What a pass at a stop sign was judged to be. */
 export type StopOutcome = StopOut["outcome"];
+/** What a person said of a pass (null, which `StopOut` also has, is nothing yet). */
 export type ReviewState = NonNullable<StopOut["review"]>;
 
 /**
@@ -79,6 +134,7 @@ export interface LiveTrack {
   speed_ms?: number;
 }
 
+/** A counting line in use: forward is from the left of a -> b to its right. */
 export interface LiveLine {
   id: string;
   name: string;
@@ -104,6 +160,7 @@ export interface LiveStopSign {
   direction: 1 | -1;
 }
 
+/** A vehicle that was counted lately. */
 export interface LiveEvent {
   t: number; // ms since the epoch
   line: string;
@@ -112,6 +169,7 @@ export interface LiveEvent {
   track: number;
 }
 
+/** Everything the live view shows, at one moment. */
 export interface LiveState {
   type: "state";
   uptime_s: number;
@@ -131,6 +189,7 @@ export interface LiveState {
   drift: DriftStatus | null;
 }
 
+/** What the live socket says: how things are, or that the vision service cannot be reached. */
 export type LiveMessage = LiveState | { type: "offline" };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 import { currentFullscreenElement, leaveFullscreen, requestFullscreen } from "./fullscreen";
 
+/** Whether the element is full screen, and how to change that. */
 export interface FullscreenControl {
   /** True while the element fills the screen, by the browser's full screen or by the overlay. */
   active: boolean;

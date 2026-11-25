@@ -67,6 +67,7 @@ def summarize(
 
 
 def _bucket_start(epoch_s: int, tz: ZoneInfo, bucket: Bucket) -> datetime:
+    """Where the minute, hour or local day that an instant is in begins, on the zone's clock."""
     moment = datetime.fromtimestamp(epoch_s, tz)
     if bucket == "minute":
         return moment.replace(second=0, microsecond=0)
@@ -127,6 +128,9 @@ def today_summary(
     now_ms: int,
     line_names: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
+    """The vehicles counted on the local day of ``now_ms``: the totals, and every hour of the day,
+    with zeros for those still to come.
+    """
     start_s, end_s = day_bounds(now_ms, tz)
     rows = store.minute_counts(start_s, end_s)
     hourly = series(rows, tz, start_s, end_s, "hour")

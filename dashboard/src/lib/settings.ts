@@ -5,6 +5,7 @@ export const MAX_KEEP_DAYS = 3650;
 
 /** The least and the most room that the evidence may be given, in megabytes: the server's own limits (backend core/evidence_settings.py). */
 export const MIN_EVIDENCE_MB = 50;
+/** The most room, in megabytes. */
 export const MAX_EVIDENCE_MB = 1_000_000;
 
 /** The most hours that a clip may be kept for: the server's own limit (backend core/evidence_settings.py). */
@@ -28,6 +29,7 @@ export interface SettingsDraft {
   detectPeople: boolean;
 }
 
+/** The saved settings as the form begins with them. */
 export function toDraft(settings: Settings): SettingsDraft {
   return {
     timezone: settings.timezone,
@@ -71,6 +73,7 @@ export function parseClipHours(text: string): number | null {
   return hours >= 1 && hours <= MAX_CLIP_HOURS ? hours : null;
 }
 
+/** Settings that can be sent, or why there are none. */
 export type DraftResult = { ok: true; settings: Settings } | { ok: false; problem: string };
 
 /** The settings to send, or what is wrong with the form. (The server checks that the time zone exists.) */

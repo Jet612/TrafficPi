@@ -94,14 +94,19 @@ class Heartbeat:
         self._stuck = False
 
     def start(self) -> None:
+        """Start the thread. Once only: a thread cannot be started again."""
         self._thread.start()
 
     def stop(self) -> None:
+        """Stop the thread and wait up to two seconds for it; it need not have been started."""
         self._stop.set()
         if self._thread.is_alive():
             self._thread.join(2.0)
 
     def _run(self) -> None:
+        """The thread: a look every ``tick`` seconds, so that a hang is seen between two messages. A
+        hang is reported once, and again only if the work has moved in between.
+        """
         last_ping = float("-inf")
         while not self._stop.wait(self._tick):
             now = time.monotonic()
@@ -116,6 +121,7 @@ class Heartbeat:
             self._publish_status()
 
     def _is_alive(self) -> bool:
+        """What ``alive()`` says, or true if it raises."""
         try:
             return bool(self._alive())
         except Exception:  # a fault in the check itself must not get the service killed
@@ -123,6 +129,9 @@ class Heartbeat:
             return True
 
     def _publish_status(self) -> None:
+        """Send the status line if it is not the one sent last; a fault in working it out costs only
+        the line.
+        """
         if self._status is None:
             return
         try:
@@ -135,6 +144,7 @@ class Heartbeat:
             self._send(f"STATUS={text}")
 
     def _report_stuck(self) -> None:
+        """Log the stack of the watched thread (the main one, if none was named) as it stands."""
         ident = self._watched if self._watched is not None else threading.main_thread().ident
         frame = sys._current_frames().get(ident) if ident is not None else None
         where = "".join(traceback.format_stack(frame)) if frame is not None else "(no stack)\n"

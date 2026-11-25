@@ -61,14 +61,17 @@ class _InlineScripts(HTMLParser):
         self._current: list[str] | None = None
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """An inline script begins."""
         if tag == "script" and all(name != "src" for name, _ in attrs):
             self._current = []
 
     def handle_data(self, data: str) -> None:
+        """A piece of the script's text; there can be several."""
         if self._current is not None:
             self._current.append(data)
 
     def handle_endtag(self, tag: str) -> None:
+        """The script is whole."""
         if tag == "script" and self._current is not None:
             self.scripts.append("".join(self._current))
             self._current = None
@@ -166,6 +169,7 @@ class DashboardFiles(StaticFiles):
     def file_response(
         self, full_path: PathLike, stat_result: os.stat_result, scope: Scope, status_code: int = 200
     ) -> Response:
+        """One file, with how long the browser may keep it."""
         response = super().file_response(full_path, stat_result, scope, status_code)
         _set_policy(
             response, str(full_path), stat_result
@@ -175,6 +179,9 @@ class DashboardFiles(StaticFiles):
         return response
 
     async def get_response(self, path: str, scope: Scope) -> Response:
+        """What is at a path of the dashboard; an address that a page once had is sent on to the new
+        one.
+        """
         moved = MOVED_PAGES.get(path.split("/", 1)[0])
         if moved is not None:  # first, so that an old export still on the disk is not served
             return RedirectResponse(moved, status_code=307)

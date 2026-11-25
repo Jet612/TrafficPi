@@ -15,6 +15,7 @@ export const SIZE_METRES = 2.5;
 const MPH_PER_METRE_A_SECOND = 2.2369362920544;
 const KMH_PER_METRE_A_SECOND = 3.6;
 
+/** What speeds are shown in. They are kept in metres a second. */
 export type SpeedUnits = "mph" | "kmh";
 
 /**
@@ -25,9 +26,11 @@ export type SpeedUnits = "mph" | "kmh";
  */
 export const ESTIMATE_CAVEAT =
   "A speed is an estimate: how fast a vehicle crossed the picture, compared with its own size. It is good to about 40% and is not a measurement.";
+/** The sentence for a speed that was measured on a calibrated road. */
 export const MEASURED_CAVEAT =
   "A speed is measured on the road as it was calibrated on the dashboard's Setup page. The calibration has not yet been checked against a vehicle of known speed, so treat the figure as unproven.";
 
+/** The unit as it is written after a number. */
 export const unitName = (units: SpeedUnits): string => (units === "mph" ? "mph" : "km/h");
 
 /** Metres a second as miles or kilometres an hour, unrounded. */

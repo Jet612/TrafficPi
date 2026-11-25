@@ -35,6 +35,10 @@ MAX_MAX_MB = 1_000_000  # a terabyte
 
 @dataclass(frozen=True, slots=True)
 class EvidenceSettings:
+    """Which passes evidence is kept of, and how long; ``ValueError`` if a value is outside the
+    limits above.
+    """
+
     enabled: bool = True  # keep a picture and a clip of the passes that need a look
     keep_days: int = DEFAULT_KEEP_DAYS  # older evidence is deleted
     max_mb: int = DEFAULT_MAX_MB  # and the oldest goes first if there is more than this

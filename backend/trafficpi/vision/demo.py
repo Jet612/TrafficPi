@@ -40,6 +40,8 @@ MIN_GAP = 0.04  # space kept between vehicles in a lane, as a fraction of the wi
 
 @dataclass(frozen=True, slots=True)
 class _Kind:
+    """A kind of vehicle: how often it comes, how big it is drawn and how fast it goes."""
+
     name: str
     class_id: int
     weight: int  # how often it appears
@@ -67,6 +69,8 @@ KINDS = (
 
 @dataclass(slots=True)
 class _Vehicle:
+    """A vehicle on the street."""
+
     kind: _Kind
     x: float  # centre, fraction of the frame width
     speed: float  # signed
@@ -76,14 +80,17 @@ class _Vehicle:
 
     @property
     def left(self) -> float:
+        """Its left edge, as a fraction of the frame's width; below 0 while it drives in or out."""
         return self.x - self.kind.width / 2
 
     @property
     def right(self) -> float:
+        """Its right edge, as a fraction of the frame's width; above 1 while it drives in or out."""
         return self.x + self.kind.width / 2
 
 
 def _background() -> np.ndarray:
+    """The empty street, as an RGB picture."""
     width, height = FRAME_SIZE
     image = np.zeros((height, width, 3), np.uint8)
     horizon = int(height * 0.34)
@@ -128,11 +135,17 @@ class DemoStreet:
     # --- the frame source ---------------------------------------------------------------------
 
     def start(self) -> None:
+        """The first frame is due now."""
         self._start_ns = self._monotonic_ns()
 
-    def stop(self) -> None: ...
+    def stop(self) -> None:
+        """There is nothing to stop."""
+        ...
 
     def read(self) -> Frame:
+        """The next frame, when it is due. The street moves on by one frame's time, however late it
+        is.
+        """
         due = self._start_ns + self._index * PERIOD_NS
         wait = due - self._monotonic_ns()
         if wait > 0:
@@ -150,11 +163,16 @@ class DemoStreet:
         """What the drawn frame contains. The image itself is not looked at."""
         return list(self._detections)
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """There is nothing to close."""
+        ...
 
     # --- the street -------------------------------------------------------------------------------
 
     def _advance(self, seconds: float) -> None:
+        """Move every vehicle on. One that comes too near the one in front takes its speed; one that
+        has left the picture is forgotten; now and then a new one comes.
+        """
         for lane, direction in (("right", 1), ("left", -1)):
             queue = sorted(
                 (v for v in self._vehicles if v.bottom == LANES[lane]),
@@ -179,6 +197,7 @@ class DemoStreet:
             self._spawn()
 
     def _spawn(self) -> None:
+        """Let a new vehicle drive in, unless the entrance of its lane is not clear."""
         lane = self._random.choice(("right", "left"))
         kind = self._random.choices(KINDS, weights=[k.weight for k in KINDS])[0]
         direction = 1 if lane == "right" else -1
@@ -196,6 +215,7 @@ class DemoStreet:
         self._vehicles.append(newcomer)
 
     def _draw(self) -> np.ndarray:
+        """The street as it is now, in RGB, the far lane first."""
         width, height = FRAME_SIZE
         image = self._background.copy()
         for vehicle in sorted(self._vehicles, key=lambda v: v.bottom):
@@ -218,6 +238,9 @@ class DemoStreet:
         return image
 
     def _detect(self) -> list[Detection]:
+        """What a detector would report: the boxes that are drawn, a little off and with made-up
+        scores.
+        """
         found = []
         for vehicle in self._vehicles:
             left, right = max(0.0, vehicle.left), min(1.0, vehicle.right)
@@ -226,6 +249,7 @@ class DemoStreet:
             wobble = self._random.uniform(-0.003, 0.003)
 
             def clip(value: float) -> float:
+                """Keep a coordinate inside the picture."""
                 return min(1.0, max(0.0, value))  # a detector never reports outside the picture
 
             found.append(

@@ -92,6 +92,8 @@ class DigestFacts:
 
 @dataclass(frozen=True, slots=True)
 class Digest:
+    """A mail that is ready to send: the same numbers as plain text, as HTML, and by themselves."""
+
     subject: str
     text: str
     html: str
@@ -131,6 +133,7 @@ def duration_text(minutes: int) -> str:
     """A length of time at a glance: 5 minutes, 1 hour 35 minutes, 24 hours, 3 days 1 hour."""
 
     def unit(n: int, word: str) -> str:
+        """The number with its word, in the plural unless it is one."""
         return f"{n} {word}" if n == 1 else f"{n} {word}s"
 
     if minutes >= 48 * 60:
@@ -173,6 +176,7 @@ def _vehicles(n: int) -> str:
 
 
 def _a(label: str | None) -> str:
+    """A kind of vehicle with its article, for the middle of a sentence."""
     kinds = {
         "car": "a car",
         "truck": "a truck",
@@ -202,6 +206,7 @@ def _change_text(now: int, before: int) -> str:
 
 
 def _facts(data: DigestInput) -> DigestFacts:
+    """The numbers of the mail. The time before the stretch is taken to be just as long as it is."""
     previous_start = data.start_ms - (data.end_ms - data.start_ms)
     period = analytics.window_period(
         data.start_ms,
@@ -262,6 +267,7 @@ def _facts(data: DigestInput) -> DigestFacts:
 
 
 def build_digest(data: DigestInput) -> Digest:
+    """The whole mail: the headline, the rows, and the notes on what the numbers leave out."""
     facts = _facts(data)
     start = datetime.fromtimestamp(data.start_ms / 1000, data.tz)
     end = datetime.fromtimestamp(data.end_ms / 1000, data.tz)
@@ -306,6 +312,7 @@ def build_digest(data: DigestInput) -> Digest:
     if data.has_stop_sign:
 
         def counted(key: str, count: int) -> str:
+            """A count, with its share of all the passes judged."""
             # a share of nothing is not shown: the count is, as 0
             return f"{count} ({facts.shares[key]}%)" if facts.judged else str(count)
 
@@ -394,6 +401,7 @@ def _text(
     link: str,
     footer: str,
 ) -> str:
+    """The mail as plain text, with the values of the rows in one column."""
     width = max(len(label) for label, _ in rows) + 2
     lines = [title, period_line, "", headline]
     if beside:
@@ -450,6 +458,7 @@ def _html(
     footer: str,
     facts: DigestFacts,
 ) -> str:
+    """The mail as a whole HTML document that loads nothing. Every text in it is escaped."""
     e = escape
     bad = facts.has_stop_sign and facts.did_not_stop > 0
     # The tint only helps: the words say the same thing, so nothing depends on seeing the colour.

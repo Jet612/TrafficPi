@@ -68,6 +68,8 @@ class MailNotReady(Exception):
 
 
 class TooManyTests(Exception):
+    """Tests are asked for too fast; ``retry_after_s`` says when the next one is allowed."""
+
     def __init__(self, retry_after_s: float) -> None:
         super().__init__(f"too many tests; try again in {retry_after_s:.0f} s")
         self.retry_after_s = retry_after_s
@@ -88,12 +90,18 @@ class TickResult:
 
 @dataclass(frozen=True, slots=True)
 class MailStatus:
+    """Whether the daily email can go out, what keeps it from going, and when it next goes."""
+
     ready: bool  # switched on, and nothing is missing
     problems: list[str]  # what is missing, in words
     next_at: int | None  # the next scheduled time (ms), when it is on
 
 
 class MailService:
+    """The daily email: what the dashboard asks of it, and the look every half minute. All of it
+    blocks on the database or the network, so all of it runs on worker threads; looks take turns.
+    """
+
     def __init__(
         self,
         store: Store,
@@ -120,6 +128,9 @@ class MailService:
     # --- what the dashboard asks ---------------------------------------------------------------
 
     def status(self) -> MailStatus:
+        """How the email stands now. ``next_at`` is given while it is switched on, whatever is
+        missing.
+        """
         schedule = self._mail.get_schedule()
         problems = self._problems(schedule)
         next_at = None
@@ -176,6 +187,9 @@ class MailService:
         return outcome
 
     def _allow_test(self) -> None:
+        """Count a test, or raise ``TooManyTests`` if the last one is too recent or there were too
+        many.
+        """
         now = self._now() / 1000
         with self._tests_lock:
             while self._tests and now - self._tests[0] >= TEST_WINDOW_S:
@@ -187,6 +201,9 @@ class MailService:
             self._tests.append(now)
 
     def _problems(self, schedule: MailSchedule) -> list[str]:
+        """What is missing before a mail could be sent, in words. Being switched off is not one of
+        them.
+        """
         problems = []
         if not self._mail.recipients():
             problems.append("No recipient has been added.")
@@ -199,6 +216,7 @@ class MailService:
     # --- the look every half minute ------------------------------------------------------------
 
     def tick(self) -> TickResult:
+        """Take one look (see the module), after any that is in progress. It never raises."""
         with self._tick_lock:
             result = TickResult()
             try:
@@ -216,6 +234,7 @@ class MailService:
             return result
 
     def _tick(self, result: TickResult) -> None:
+        """The look itself, step by step (see the module); what it did is added to ``result``."""
         now = self._now()
         schedule = self._mail.get_schedule()
         self._mail.release_stuck(now, older_than_ms=STUCK_AFTER_MS)
@@ -235,6 +254,10 @@ class MailService:
     def _make_the_mail_that_is_due(
         self, schedule: MailSchedule, now: int, result: TickResult
     ) -> None:
+        """Make the mail of the latest scheduled time that has passed, or the row that says why
+        there is none. Nothing is made for a time that has a row, that came before the email was
+        switched on, or for as long as something is missing.
+        """
         tz = resolve_timezone(self._store.get_setting("timezone"))
         instant = latest_at_or_before(schedule, tz, now)
         if instant is None:
@@ -286,6 +309,9 @@ class MailService:
             log.info("daily email made for %s (%s)", digest.facts.timezone, digest.subject)
 
     def _send_what_is_due(self, result: TickResult) -> None:
+        """Send the copies whose time has come, with a pause between two. One that cannot be claimed
+        is being sent by someone else and is left alone.
+        """
         first = True
         for due in self._mail.due_deliveries(self._now()):
             if not self._mail.claim(due.id, self._now()):
@@ -306,6 +332,7 @@ class MailService:
             self._settle(due, outcome, result)
 
     def _attempt(self, message: MailMessage) -> SendOutcome:
+        """One try with the sender. An exception, whatever it is, makes it a retry."""
         try:
             return self._mailer.send(message)
         except Exception:  # whatever it was, the mail is not lost: it is tried again
@@ -313,6 +340,9 @@ class MailService:
             return SendOutcome("retry", "Unexpected error while sending (see the log).")
 
     def _settle(self, due: DueDelivery, outcome: SendOutcome, result: TickResult) -> None:
+        """Keep how a copy's try went, with the copy and with its recipient. A copy that would be
+        tried again more than six hours after its mail's time has failed.
+        """
         now = self._now()
         tries = due.attempts + 1  # the claim counted this one
         if outcome.kind == "sent":
@@ -345,6 +375,9 @@ class MailService:
         log.warning("daily email copy %d failed: %s", due.id, detail)
 
     def _forget_old(self, now: int) -> None:
+        """Delete mails older than ``KEEP_MAILS_MS`` with their copies, a batch at a time and once
+        an hour.
+        """
         if now - self._last_prune_ms < PRUNE_EVERY_MS:
             return
         self._last_prune_ms = now

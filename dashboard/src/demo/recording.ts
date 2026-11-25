@@ -4,8 +4,10 @@
  */
 import type { LiveState, StopOut, TrailPaths } from "@/lib/types";
 
+/** The format of the recording that this page can read. */
 export const RECORDING_FORMAT = 1;
 
+/** One day of recorded trails, and the file they are in. */
 export interface TrailDayFile {
   /** The local day, "2026-11-09". */
   day: string;

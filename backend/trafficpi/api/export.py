@@ -57,6 +57,7 @@ def safe(value: object) -> str:
 
 
 def _times(at_ms: int, tz: ZoneInfo) -> tuple[str, str]:
+    """An instant in UTC and on the camera's clock, as two cells."""
     moment = datetime.fromtimestamp(at_ms / 1000, UTC)
     return (
         moment.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -87,6 +88,7 @@ def _text(rows: list[list[str]]) -> str:
 def _paged(
     store: Store, type: str, start_ms: int, end_ms: int, rows_of: Callable[[EventRow], list[str]]
 ) -> Iterator[str]:
+    """The events of one type in a range as CSV text, read from the database a page at a time."""
     after: tuple[int, int] | None = None
     while True:
         page = store.events_after(type, start_ms, end_ms, after=after, limit=PAGE)
@@ -110,6 +112,7 @@ def count_rows(
     yield _text([COUNT_HEADER])
 
     def row(event: EventRow) -> list[str]:
+        """The cells of one count."""
         details = event.details or {}
         speed = _metres_a_second(details.get("speed_ms"))
         utc, local = _times(event.occurred_at, tz)
@@ -141,6 +144,7 @@ def pass_rows(
     yield _text([PASS_HEADER])
 
     def row(event: EventRow) -> list[str]:
+        """The cells of one pass."""
         details = event.details or {}
         speeds = [
             _metres_a_second(details.get(key))

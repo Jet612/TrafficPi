@@ -24,6 +24,9 @@ from trafficpi.mail.settings import clean_key, clear_key, write_key
 
 
 def _read_password(from_stdin: bool) -> str:
+    """The new password: the first line of standard input, or typed twice at a terminal.
+    ``RuntimeError`` without a terminal, or if the two differ.
+    """
     if from_stdin:
         return sys.stdin.readline().rstrip("\r\n")
     if not sys.stdin.isatty():
@@ -53,6 +56,9 @@ def cmd_set_password(args: argparse.Namespace) -> int:
 
 
 def _read_key(from_stdin: bool) -> str:
+    """The provider's key: the first line of standard input, or typed at a terminal without showing
+    it.
+    """
     if from_stdin:
         return sys.stdin.readline().rstrip("\r\n")
     if not sys.stdin.isatty():
@@ -83,9 +89,11 @@ class _NeverSends:
     name = "none"
 
     def ready(self) -> bool:
+        """True: nothing is going to be sent, so nothing is missing."""
         return True
 
     def send(self, message: MailMessage) -> SendOutcome:
+        """Not called; to call it is a mistake in the program."""
         raise AssertionError("the digest command never sends")
 
 
@@ -220,6 +228,9 @@ def cmd_restore(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """The command line. Each command sets ``func``, which takes the arguments and returns the
+    process's exit code.
+    """
     parser = argparse.ArgumentParser(
         prog="trafficpi-admin", description="Administer a TrafficPi installation."
     )
@@ -364,6 +375,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run one command and return its exit code; a ``RuntimeError`` is one line on stderr, and 1."""
     args = build_parser().parse_args(argv)
     try:
         return args.func(args)

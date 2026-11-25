@@ -109,6 +109,7 @@ class HostGuard:
         self.trusted_proxies = frozenset(trusted_proxies)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        """Pass a welcome request on, and answer any other with the refusal."""
         if scope["type"] not in ("http", "websocket") or self._welcome(scope):
             await self.app(scope, receive, send)
         elif scope["type"] == "websocket":
@@ -167,11 +168,13 @@ class PatientProtocol(H11Protocol):
     _look: asyncio.TimerHandle | None = None
 
     def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
+        """A connection: from now on its first request is waited for."""
         super().connection_made(transport)
         self._waiting_since = self.loop.time()
         self._look = self.loop.call_later(LOOK_EVERY_S, self._look_at_the_clock)
 
     def data_received(self, data: bytes) -> None:
+        """Some bytes: the waiting begins with a request's first and ends with its last."""
         super().data_received(data)
         if self.conn.their_state in (h11.IDLE, h11.SEND_BODY):  # a request has begun, not ended
             if self._waiting_since is None:
@@ -180,10 +183,12 @@ class PatientProtocol(H11Protocol):
             self._waiting_since = None
 
     def on_response_complete(self) -> None:
+        """An answer has been sent: nothing is waited for until the next request begins."""
         super().on_response_complete()
         self._waiting_since = None  # the next request has not begun: uvicorn's idle timeout
 
     def connection_lost(self, exc: Exception | None) -> None:
+        """The connection is gone, and the clock with it."""
         if self._look is not None:
             self._look.cancel()
         super().connection_lost(exc)

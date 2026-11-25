@@ -21,6 +21,7 @@ export function loginErrorMessage(error: unknown): string {
   return "Something went wrong. Try again.";
 }
 
+/** What is shown in place of the pages to someone who is not logged in. */
 export function LoginScreen() {
   const { signIn, configured } = useSession();
   const [username, setUsername] = useState("admin");

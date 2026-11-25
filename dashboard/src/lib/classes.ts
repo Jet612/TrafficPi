@@ -24,6 +24,7 @@ const SINGULAR: Record<string, string> = {
   person: "Person",
 };
 
+/** The colour slot of a class, from 1; null for a class the dashboard does not know. */
 export function classSlot(name: string): number | null {
   const index = (CLASS_ORDER as readonly string[]).indexOf(name);
   return index === -1 ? null : index + 1;

@@ -11,6 +11,7 @@ const TICK_MS = 100;
 /** The vision service sends the same frame again after a second, so a quiet link is not taken for a dead one. */
 const RESEND_MS = 1000;
 
+/** The stand-in for the live socket. It ends, as if lost, when the recording cannot be loaded. */
 export class DemoSocket implements SocketLike {
   onopen: ((event: unknown) => void) | null = null;
   onmessage: ((event: { data: unknown }) => void) | null = null;

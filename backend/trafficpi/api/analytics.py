@@ -100,6 +100,7 @@ class _LocalTimes:
         self._cache: dict[int, tuple[int, date, int]] = {}
 
     def of(self, epoch_ms: int) -> tuple[int, date, int]:
+        """The local hour, date and weekday of an instant."""
         quarter = epoch_ms // QUARTER_MS
         found = self._cache.get(quarter)
         if found is None:
@@ -254,6 +255,7 @@ def stop_stats(
             fastest_overall = best
 
     def ranked(groups: Mapping[str, Counter[str]]) -> list[tuple[str, Counter[str]]]:
+        """The groups by how many passes they have, most first, and then by name."""
         return sorted(groups.items(), key=lambda item: (-item[1].total(), item[0]))
 
     return {
@@ -410,6 +412,7 @@ def speed_stats(
     last = max(bins, default=-1)
 
     def hour_of(values: list[float]) -> dict[str, Any]:
+        """The speeds of one hour of the day, or of one day; None for the mean of none."""
         figures = _speed_figures(values)
         return {
             "count": len(values),
@@ -418,6 +421,7 @@ def speed_stats(
         }
 
     def ranked(groups: Mapping[str, list[float]]) -> list[tuple[str, list[float]]]:
+        """The groups by how many speeds they have, most first, and then by name."""
         return sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
 
     lines_seen = {**dict.fromkeys(by_line, 0), **counted}

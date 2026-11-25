@@ -171,6 +171,7 @@ def _fit(
 
 
 def _to_work_size(gray: np.ndarray) -> np.ndarray:
+    """A grayscale picture at the width the comparison works at, in its own shape."""
     height, width = gray.shape[:2]
     if width == WORK_WIDTH:
         return gray
@@ -234,6 +235,8 @@ OK_MESSAGE = "The camera sees what it saw when the reference picture was kept."
 
 @dataclass(frozen=True, slots=True)
 class DriftConfig:
+    """How often the view is looked at, and what it takes to say that it has moved."""
+
     first_check_after_s: float = 15.0  # the first look, after the service has started
     check_every_s: float = 60.0  # and then this often
     warn_shift_pct: float = 1.0  # the drawn shapes are off by at least this % of the width
@@ -313,6 +316,7 @@ class DriftMonitor:
         self._wake.set()
 
     def close(self) -> None:
+        """Stop the thread; a check that is going on is waited for, ten seconds at most."""
         self._closed = True
         self._wake.set()
         if self._thread is not None:
@@ -321,6 +325,7 @@ class DriftMonitor:
     # --- the checks -----------------------------------------------------------------------------
 
     def _work(self) -> None:
+        """The thread: check each frame that is handed over, until the monitor is closed."""
         while not self._closed:
             self._wake.wait()
             self._wake.clear()
@@ -360,6 +365,7 @@ class DriftMonitor:
         return self._reference
 
     def _reset(self, state: str, message: str) -> None:
+        """Start again from this verdict, with every look so far forgotten."""
         with self._lock:
             if state == "no_reference":
                 self._reference, self._reference_key = None, None
@@ -369,6 +375,9 @@ class DriftMonitor:
         self._announce()
 
     def _note(self, estimate: DriftEstimate) -> None:
+        """Take a look into account. One that could not tell leaves the verdict; a warning, and
+        taking one back, needs several sure looks in a row (see ``DriftConfig``).
+        """
         cfg = self.config
         now_ms = round(self._wall() * 1000)
         with self._lock:

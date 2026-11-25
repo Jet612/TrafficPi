@@ -58,6 +58,8 @@ class MailMessage:
 
 @dataclass(frozen=True, slots=True)
 class SendOutcome:
+    """What became of one attempt; the module says what the three kinds mean."""
+
     kind: Literal["sent", "retry", "failed"]
     detail: str = ""  # a reason, in words, for the owner to read next to the recipient
     provider_id: str | None = None
@@ -65,13 +67,17 @@ class SendOutcome:
 
 
 class Mailer(Protocol):
+    """What the service needs of a sender: one attempt at a time, which says what became of it."""
+
     name: str  # "resend" or "file"
 
     def ready(self) -> bool:
         """Whether a message could be sent now (a key is set, for the real sender)."""
         ...
 
-    def send(self, message: MailMessage) -> SendOutcome: ...
+    def send(self, message: MailMessage) -> SendOutcome:
+        """Make one attempt. It may wait for the network: never call it on the event loop."""
+        ...
 
 
 def clean_detail(text: str, *secrets: str, limit: int = MAX_DETAIL) -> str:
@@ -87,6 +93,7 @@ def clean_detail(text: str, *secrets: str, limit: int = MAX_DETAIL) -> str:
 
 
 def _retry_after(response: httpx.Response) -> float | None:
+    """The seconds the provider asks to wait; None for none, a date, or more than an hour."""
     try:
         seconds = float(response.headers.get("retry-after", ""))
     except ValueError:
@@ -114,9 +121,13 @@ class ResendMailer:
         return f"ResendMailer(key_path={str(self._key_path)!r})"
 
     def ready(self) -> bool:
+        """Whether a usable key is in the file at this moment."""
         return read_key(self._key_path) is not None
 
     def send(self, message: MailMessage) -> SendOutcome:
+        """Post the message to Resend. No key is a failure; a network that is down or slow is a
+        retry.
+        """
         key = read_key(self._key_path)
         if key is None:
             return SendOutcome(
@@ -150,6 +161,9 @@ class ResendMailer:
         return self._outcome(response, key)
 
     def _outcome(self, response: httpx.Response, key: str) -> SendOutcome:
+        """What Resend's answer comes to. Tried again: a rate limit, trouble of its own (5xx), and a
+        conflict that is about the moment. Refused for good: everything else that is not a 2xx.
+        """
         status = response.status_code
         if 200 <= status < 300:
             try:
@@ -193,9 +207,13 @@ class FileMailer:
         self._serial = itertools.count()
 
     def ready(self) -> bool:
+        """Always: it needs no key."""
         return True
 
     def send(self, message: MailMessage) -> SendOutcome:
+        """Write the two files, for their owner's eyes only. A message whose idempotency key was
+        written before counts as sent and is not written again.
+        """
         if message.to.startswith("fail@"):
             return SendOutcome(
                 "failed",

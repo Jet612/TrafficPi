@@ -65,6 +65,7 @@ const isStop = (element: Element): element is StopElement => element.kind === "s
 /** The corners of an element's outline: its points, but for a stop sign not the ends of its line. */
 const cornersOf = (profile: Profile, ref: ElementRef): Point[] => pointsOf(profile, ref).slice(0, cornerCount(profile, ref));
 
+/** What the canvas draws, and whom it tells of a change. */
 export interface ZoneCanvasProps {
   profile: Profile;
   selection: ElementRef | null;

@@ -41,8 +41,10 @@ const isOutline = (kind: ElementRef["kind"]): kind is ZoneKind | "stop" => kind 
 /** A zone has at least three corners; fewer is a line. */
 export const MIN_CORNERS = 3;
 
+/** That many random characters, for a new id; a test gives its own. */
 export type Random = (length: number) => string;
 
+/** A profile with a new element, and which one that is. */
 export interface Added {
   profile: Profile;
   ref: ElementRef;
@@ -354,6 +356,7 @@ export function edgeMiddle(points: readonly Point[], index: number): Point {
 
 // --- properties ----------------------------------------------------------------------------------
 
+/** Name an element; a name that is too long is cut short. The calibration has none to change. */
 export function renameElement(profile: Profile, ref: ElementRef, name: string): Profile {
   const next = name.slice(0, MAX_NAME_LENGTH);
   if (ref.kind === "calibration") return profile; // there is one, and it has no name of its own
@@ -453,6 +456,7 @@ export function setCheckLength(profile: Profile, id: string, value: number): Pro
   return mapCheck(profile, id, (check) => (check.length_m === rounded ? check : { ...check, length_m: rounded }));
 }
 
+/** Take an element away. With the calibration go its known distances. */
 export function deleteElement(profile: Profile, ref: ElementRef): Profile {
   if (ref.kind === "calibration") return profile.calibration === null ? profile : { ...profile, calibration: null };
   if (ref.kind === "check") {

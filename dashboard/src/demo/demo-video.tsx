@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { registerVideo } from "./playback";
 
+/** Where the recorded loop is, on the demo's own site. */
 export const DEMO_VIDEO_URL = "/demo/street.mp4";
 
 /**

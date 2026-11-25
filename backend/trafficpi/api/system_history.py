@@ -32,6 +32,7 @@ def bucket_seconds(hours: int) -> int:
 
 
 def _weighted(pairs: Iterable[tuple[float, int]]) -> float | None:
+    """The mean of some values, each with its weight, to a tenth; None if nothing has any weight."""
     total = weight = 0.0
     for value, share in pairs:
         total += value * share
@@ -68,6 +69,7 @@ def _point(t: int, rows: Sequence[HealthRow]) -> dict[str, Any]:
 
 
 def _summary(rows: Sequence[HealthRow]) -> dict[str, Any]:
+    """All of the minutes in a few figures."""
     temps = [r.temp_c_max for r in rows if r.temp_c_max is not None]
     return {
         "minutes": len(rows),
@@ -99,6 +101,7 @@ def _episodes(rows: Sequence[HealthRow], finished_s: int) -> list[dict[str, Any]
     found: list[dict[str, Any]] = []
 
     def add(kind: str, start: int, end: int, ongoing: bool, peak: float | None = None) -> None:
+        """Note one episode."""
         found.append(
             {"kind": kind, "from_s": start, "to_s": end, "ongoing": ongoing, "peak_temp_c": peak}
         )

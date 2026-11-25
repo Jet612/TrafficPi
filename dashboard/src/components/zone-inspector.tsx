@@ -42,6 +42,7 @@ import type { Profile } from "@/lib/types";
 
 const KIND_ICON = { line: Route, detection: Pentagon, exclusion: Ban, stop: Octagon, calibration: Ruler, check: RulerDimensionLine } as const;
 
+/** What the inspector lists, and whom it tells of a change. */
 export interface ZoneInspectorProps {
   profile: Profile;
   selection: ElementRef | null;
@@ -73,6 +74,7 @@ function summary(element: Element, unit: LengthUnit): string {
   return `${element.value.points.length} corners, ${areaPercent(element.value)}% of the picture`;
 }
 
+/** The list of all that is drawn, and the settings of what is selected. */
 export function ZoneInspector({ profile, selection, problems, onSelect, onLive, onSettle, onChange, calibration }: ZoneInspectorProps) {
   const all = elements(profile);
   const selected = selection ? findElement(profile, selection) : undefined;
