@@ -97,7 +97,8 @@ export function StackedChartCard({
   return (
     <Card data-testid={testId} aria-busy={busy}>
       <CardHeader>
-        <div>
+        {/* A long subtitle wraps, and leaves the control beside it as it is on the other cards. */}
+        <div className="min-w-0 flex-1 basis-60">
           <CardTitle as="h3">{title}</CardTitle>
           {(subtitle || began) && (
             <CardSubtitle>

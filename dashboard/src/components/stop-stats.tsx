@@ -41,7 +41,6 @@ import { useNow } from "@/lib/hooks";
 import { OUTCOMES, OUTCOME_LABEL, signLabel } from "@/lib/stops";
 import type { Profile, StopOutcome, StopStats } from "@/lib/types";
 
-
 const plural = (n: number, one: string, many = `${one}s`) => `${formatCount(n)} ${n === 1 ? one : many}`;
 const percentOf = (part: number, whole: number) => (whole === 0 ? 0 : Math.round((part / whole) * 100));
 
@@ -452,7 +451,7 @@ function ReviewCount({ label, value }: { label: string; value: number }) {
   return (
     <div>
       <dt className="text-sm text-ink-2">{label}</dt>
-      <dd className="mt-0.5 text-2xl font-semibold text-ink">{formatCount(value)}</dd>
+      <dd className={cn(METRIC_SIZE.small, "mt-0.5 text-ink")}>{formatCount(value)}</dd>
     </div>
   );
 }

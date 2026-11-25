@@ -19,7 +19,7 @@ export function ExportCard({ days, range }: { days: number; range: string }) {
     <Card>
       <CardHeader>
         <div>
-          <CardTitle>Download as CSV</CardTitle>
+          <CardTitle as="h3">Download as CSV</CardTitle>
           <CardSubtitle>{range !== "" && `${range}: the days the page covers. `}Times are in UTC and in the camera&rsquo;s time zone; speeds are in metres a second.</CardSubtitle>
         </div>
       </CardHeader>

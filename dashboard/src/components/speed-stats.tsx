@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { StackedChartCard } from "@/components/stacked-chart";
-import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardBody, CardHeader, CardSubtitle, CardTitle } from "@/components/ui/card";
 import { StatTile } from "@/components/ui/stat";
 import { cn } from "@/lib/cn";
 import { formatCount, hourRange } from "@/lib/format";
@@ -54,9 +54,9 @@ export function SpeedStatsSection({ stats, busy }: { stats: SpeedStats; busy: bo
         <CardHeader>
           <div>
             <CardTitle as="h3">How fast</CardTitle>
-            <p className="mt-0.5 text-sm text-ink-2">
+            <CardSubtitle>
               Vehicles that crossed a counting line, in {units === "mph" ? "miles" : "kilometres"} an hour. {coverageText(stats)}
-            </p>
+            </CardSubtitle>
           </div>
         </CardHeader>
         <CardBody className={cn("grid grid-cols-1 gap-4 transition-opacity", busy && "opacity-60")}>

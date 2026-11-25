@@ -117,18 +117,27 @@ export function StopsCard() {
   };
   // What is listed is chosen by these; the page of rows and the time window move on without changing the view.
   const view = `${period}|${selected.join(",")}|${review}|${sign}`;
+  /** The view whose list could not be had: the request changes with the minute, and its failure must not come and go with it. */
+  const [failedView, setFailedView] = useState<string | null>(null);
   const listKey = now === 0 || selected.length === 0 ? null : `stops:${JSON.stringify(query)}:${limit}`;
   const list = useRequest<ListAnswer>(
     listKey,
     async (signal) => {
       const askedAt = Date.now();
-      const rows = await pagedPasses(limit, (count, beforeId) => api.stops({ ...query, limit: count, beforeId }, signal));
-      return { view, limit, askedAt, rows };
+      try {
+        const rows = await pagedPasses(limit, (count, beforeId) => api.stops({ ...query, limit: count, beforeId }, signal));
+        if (!signal.aborted) setFailedView(null);
+        return { view, limit, askedAt, rows };
+      } catch (error) {
+        if (!signal.aborted) setFailedView(view);
+        throw error;
+      }
     },
     { refreshMs: REFRESH_MS },
   );
   const stale = list.data !== null && list.data.view !== view;
-  const failed = list.error !== null && (list.data === null || stale); // nothing to show for this view
+  const troubled = failedView === view;
+  const failed = troubled && (list.data === null || stale); // nothing to show for this view
   const keptHere = kept.view === view ? kept.ids : EMPTY;
   const answer = listKey === null ? EMPTY_LIST : (list.data ?? EMPTY_LIST);
   const latest = useMemo(() => listedPasses(answer.rows, answer.askedAt, answers, keptHere, answer.limit), [answer, answers, keptHere]);
@@ -211,7 +220,7 @@ export function StopsCard() {
   return (
     <Card>
       <CardHeader>
-        <div>
+        <div className="min-w-0 flex-1 basis-60">
           <CardTitle>Stop signs</CardTitle>
           <CardSubtitle data-testid="stops-headline">
             {totals !== null && !summaryStale ? summarySentence(totals) : summary.error !== null ? "The numbers could not be loaded." : "Loading…"}
@@ -440,8 +449,8 @@ export function StopsCard() {
                       Show more
                     </Button>
                   )}
-                  {list.error !== null && (
-                    <span role="alert" className="inline-flex flex-wrap items-center gap-2" data-testid="stops-refresh-failed">
+                  {troubled && (
+                    <span role="status" className="inline-flex flex-wrap items-center gap-2" data-testid="stops-refresh-failed">
                       {limit > answer.limit ? "The next passes could not be loaded." : "The list could not be brought up to date."}
                       <Button size="sm" variant="ghost" onClick={list.refresh}>
                         Try again

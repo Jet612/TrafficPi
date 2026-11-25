@@ -96,7 +96,8 @@ function Counted({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
         </div>
       </CardHeader>
       <CardBody className={cn("grid grid-cols-1 gap-5 transition-opacity", busy && "opacity-60")}>
-        <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {/* Two to a row, then all in one: a last tile that would be alone is given the whole row. */}
+        <dl className={cn("grid grid-cols-2 gap-3 [&>:last-child:nth-child(odd)]:col-span-2 lg:[&>:last-child:nth-child(odd)]:col-span-1", busiestDay ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
           <StatTile size="tile" label="Vehicles counted" value={<span data-testid="data-traffic-total">{formatCount(stats.total)}</span>} />
           <StatTile
             size="tile"
@@ -167,7 +168,7 @@ function Weekdays({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
       <CardHeader>
         <div>
           <CardTitle as="h3">Counted by day of the week</CardTitle>
-          {busiest && <p className="mt-0.5 text-sm text-ink-2">Busiest: {weekdayName(busiest.item.weekday)}, with {plural(busiest.value, "vehicle")}</p>}
+          {busiest && <CardSubtitle>Busiest: {weekdayName(busiest.item.weekday)}, with {plural(busiest.value, "vehicle")}</CardSubtitle>}
         </div>
       </CardHeader>
       <CardBody className={cn("transition-opacity", busy && "opacity-60")}>
