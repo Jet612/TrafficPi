@@ -2,7 +2,9 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, failureText, markSessionEnded, markSessionResumed, onUnauthorized } from "@/lib/api";
+import { SingleFlight } from "@/lib/poller";
 import { afterRefusal, afterUnreachable, type SessionStatus } from "@/lib/session-status";
+import type { Me } from "@/lib/types";
 
 export type { SessionStatus };
 
@@ -32,6 +34,13 @@ export function useSession(): Session {
   return session;
 }
 
+/** What the server said to "who am I?": nobody, or somebody; and which sign-in or sign-out it was asked after. */
+interface Check {
+  started: number;
+  me: Me | null;
+  configured: boolean | null;
+}
+
 /** How often the page asks by itself while it cannot reach the Pi, or while the session is over (somebody may sign in in another tab). */
 const UNREACHABLE_RETRY_MS = 5000;
 const EXPIRED_RETRY_MS = 15_000;
@@ -54,29 +63,36 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   // Signing in or out is newer than any answer that was already on its way to "is this session good?".
   const epoch = useRef(0);
 
+  // One check at a time: a page whose session has ended is told so by every request it makes.
+  const flight = useRef<SingleFlight<Check> | null>(null);
   const recheck = useCallback(() => {
-    const started = epoch.current;
-    const current = () => epoch.current === started;
-    api
-      .me()
-      .then(({ username, remote, live_video }) => {
-        if (!current()) return;
-        // (An older server does not send the two: then nobody is remote, and video is allowed.)
-        setState((s) => ({ ...s, status: "authenticated", username, remote: remote === true, liveVideo: live_video !== false }));
-        markSessionResumed();
-      })
-      .catch(async (error: unknown) => {
-        if (error instanceof ApiError && error.status === 401) {
+    flight.current ??= new SingleFlight<Check>({
+      fetcher: async () => {
+        const started = epoch.current;
+        try {
+          return { started, me: await api.me(), configured: true };
+        } catch (error) {
+          if (!(error instanceof ApiError && error.status === 401)) throw error;
           const auth = await api.authState().catch(() => null);
-          if (!current()) return;
-          setState((s) => {
-            const status = afterRefusal(s.status);
-            return { ...s, status, username: status === "expired" ? s.username : null, configured: auth?.configured ?? s.configured };
-          });
-        } else if (current()) {
-          setState((s) => ({ ...s, status: afterUnreachable(s.status) }));
+          return { started, me: null, configured: auth?.configured ?? null };
         }
-      });
+      },
+      onData: ({ started, me, configured }) => {
+        if (epoch.current !== started) return;
+        if (me !== null) {
+          // (An older server does not send the two: then nobody is remote, and video is allowed.)
+          setState((s) => ({ ...s, status: "authenticated", username: me.username, remote: me.remote === true, liveVideo: me.live_video !== false }));
+          markSessionResumed();
+          return;
+        }
+        setState((s) => {
+          const status = afterRefusal(s.status);
+          return { ...s, status, username: status === "expired" ? s.username : null, configured: configured ?? s.configured };
+        });
+      },
+      onError: () => setState((s) => ({ ...s, status: afterUnreachable(s.status) })),
+    });
+    flight.current.ask();
   }, []);
 
   useEffect(() => {
