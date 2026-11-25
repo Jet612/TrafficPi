@@ -37,6 +37,9 @@ fi
 if systemctl is-active --quiet trafficpi-vision; then
   check "vision service: camera working, over 10 fps" bash -c 'curl -fsS --max-time 3 http://127.0.0.1:8001/health | python3 -c "import json, sys; d = json.load(sys.stdin); assert d[\"status\"] == \"ok\" and d[\"camera\"][\"ok\"] and d[\"fps\"] > 10, d"'
   check "API answers on port 8000"                   curl -fsS --max-time 3 http://127.0.0.1:8000/api/health
+  # A driver that warns for every frame (Hailo 4.23, see docs/dev-setup.md) writes a stack trace 30
+  # times a second: gigabytes an hour on the card, and the journal keeps minutes instead of weeks.
+  check "the kernel is not warning at every frame"   bash -c 'a=$(cat /sys/kernel/warn_count); sleep 3; b=$(cat /sys/kernel/warn_count); [ $((b - a)) -lt 10 ] || { echo "$((b - a)) kernel warnings in 3 s: journalctl -k"; exit 1; }'
 else
   check "smoke test: camera + accelerator for 10 s"  python3 -I "$here/smoke_hailo.py" --seconds 10
 fi

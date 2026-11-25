@@ -45,6 +45,15 @@ DEFAULT_SCORE_THRESHOLD = 0.25
 OFFLINE_BATCH = 8
 GROUPS_IN_FLIGHT = 2
 
+# Up to 4.23 the Hailo driver looks a buffer's memory up without taking the lock that guards it
+# (``find_vma`` in ``hailo_vdma_buffer_map``). Kernel 6.18 answers each time with a stack trace of
+# 36 lines, and Hailo's users report a storm of them ending in a frozen board. A frame in the chip's
+# own order is mapped as it is, once a frame; a frame in the ordinary order is copied into a buffer
+# that HailoRT mapped once, at the start. So the chip's order waits for a driver that takes the
+# lock.
+SAFE_MAP_DRIVER = (4, 24)
+DRIVER_VERSION_FILE = Path("/sys/module/hailo_pci/version")
+
 
 @dataclass(slots=True)
 class DetectTimings:
@@ -112,6 +121,22 @@ def hailo_identity() -> dict[str, str]:
             key, convert = wanted[label.strip()]
             found[key] = convert(value.strip())
     return {key: value for key, value in found.items() if value}
+
+
+def driver_version(path: Path = DRIVER_VERSION_FILE) -> tuple[int, ...]:
+    """The loaded Hailo driver's version, e.g. ``(4, 23, 0)``; empty if it cannot be read."""
+    try:
+        return tuple(int(part) for part in path.read_text().strip().split("."))
+    except (OSError, ValueError):
+        return ()
+
+
+def driver_maps_safely(version: tuple[int, ...] | None = None) -> bool:
+    """Whether a buffer may be mapped for the accelerator with every frame (``SAFE_MAP_DRIVER``).
+
+    A driver whose version cannot be read is taken to be one that may not.
+    """
+    return (driver_version() if version is None else version) >= SAFE_MAP_DRIVER
 
 
 @lru_cache(maxsize=1)
@@ -229,7 +254,8 @@ class HailoDetector:
         from picamera2.devices import Hailo
 
         class ChipOrderHailo(Hailo):
-            """Takes its input in the order the chip reads, so that HailoRT need not rearrange it.
+            """Takes its input in the order the chip reads, so that HailoRT need not rearrange it,
+            where the driver can be trusted to map each frame (``SAFE_MAP_DRIVER``).
 
             The hook is private to the helper. If it is ever renamed this is simply not called:
             frames stay in the ordinary order, a millisecond slower and otherwise the same.
@@ -239,7 +265,8 @@ class HailoDetector:
 
             def _set_input_output(self, output_type: str) -> None:
                 super()._set_input_output(output_type)
-                if self.hef.get_input_stream_infos()[0].format.order == FormatOrder.NHCW:
+                chip_order = self.hef.get_input_stream_infos()[0].format.order
+                if chip_order == FormatOrder.NHCW and driver_maps_safely():
                     self.infer_model.input().set_format_order(FormatOrder.NHCW)
                     self.row_planar = True
                 # A model file has its own floor (0.2 in these), which would hide the weak

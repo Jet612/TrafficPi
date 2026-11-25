@@ -3,6 +3,7 @@
 import sys
 from collections import deque
 from concurrent.futures import Future
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -11,8 +12,14 @@ import pytest
 
 from tests.fakes import FakeSource
 from trafficpi.core.coco import COCO_NAMES
+from trafficpi.vision import detector as detector_module
 from trafficpi.vision import pipeline
-from trafficpi.vision.detector import GROUPS_IN_FLIGHT, HailoDetector
+from trafficpi.vision.detector import (
+    GROUPS_IN_FLIGHT,
+    HailoDetector,
+    driver_maps_safely,
+    driver_version,
+)
 from trafficpi.vision.sources import Frame
 
 CAR = 2
@@ -118,7 +125,41 @@ class ChipModel(FinishOnRead):
 @pytest.fixture
 def chip_model(monkeypatch: pytest.MonkeyPatch, make_detector: Any) -> type[ChipModel]:
     monkeypatch.setattr(sys.modules["picamera2.devices"], "Hailo", ChipModel)
+    monkeypatch.setattr(detector_module, "driver_version", lambda: (4, 24, 0))
     return ChipModel
+
+
+@pytest.mark.parametrize("version", [(4, 23, 0), (4, 2), ()])
+def test_a_driver_that_maps_without_its_lock_is_not_asked_to_map_every_frame(
+    make_detector: Any,
+    chip_model: type[ChipModel],
+    monkeypatch: pytest.MonkeyPatch,
+    version: tuple[int, ...],
+) -> None:
+    """Driver 4.23 logs a kernel stack trace for each mapping: 30 a second, 40 GB a day."""
+    monkeypatch.setattr(detector_module, "driver_version", lambda: version)
+    detector = make_detector(None)
+    assert detector._hailo.told == []
+    (car,) = detector.detect(np.full((360, 640, 3), 51, np.uint8))
+    assert car.score == pytest.approx(51 / 255)
+    assert detector._canvas.shape == (640, 640, 3)
+
+
+@pytest.mark.parametrize(
+    ("version", "safe"),
+    [((4, 23, 0), False), ((4, 24, 0), True), ((4, 24), True), ((5, 0, 0), True), ((), False)],
+)
+def test_which_drivers_may_map_every_frame(version: tuple[int, ...], safe: bool) -> None:
+    assert driver_maps_safely(version) is safe
+
+
+def test_the_drivers_version_is_read_from_the_kernel(tmp_path: Path) -> None:
+    file = tmp_path / "version"
+    assert driver_version(file) == ()  # no driver loaded
+    file.write_text("4.23.0\n")
+    assert driver_version(file) == (4, 23, 0)
+    file.write_text("4.23.0-rc1\n")
+    assert driver_version(file) == ()
 
 
 def test_a_model_is_given_its_frames_in_the_order_the_chip_reads_them(

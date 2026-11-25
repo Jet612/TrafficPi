@@ -1,12 +1,13 @@
 """Tests that need the real camera and accelerator. Run with ``uv run pytest --hardware``."""
 
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from trafficpi.vision import pipeline
-from trafficpi.vision.detector import HailoDetector, find_hef
+from trafficpi.vision.detector import HailoDetector, driver_maps_safely, find_hef
 from trafficpi.vision.sources import PiCameraSource
 
 pytestmark = pytest.mark.hardware
@@ -19,11 +20,27 @@ def test_detector_runs_on_a_blank_frame() -> None:
         assert detector.timings.infer_ms > 0
 
 
-def test_groups_and_the_chips_order_change_how_frames_travel_and_not_what_is_found() -> None:
+WARN_COUNT = Path("/sys/kernel/warn_count")
+
+
+@pytest.mark.skipif(not WARN_COUNT.exists(), reason="this kernel does not count its warnings")
+def test_frames_do_not_make_the_kernel_warn() -> None:
+    """Driver 4.23 warns at every buffer it maps, so a frame must map none (SAFE_MAP_DRIVER)."""
+    with HailoDetector(find_hef()) as detector:
+        frame = np.zeros((360, 640, 3), np.uint8)
+        for _ in range(20):  # what is mapped once, at the start, is mapped by then
+            detector.detect(frame)
+        before = int(WARN_COUNT.read_text())
+        for _ in range(100):
+            detector.detect(frame)
+        assert int(WARN_COUNT.read_text()) - before < 20
+
+
+def test_groups_and_the_input_order_change_how_frames_travel_and_not_what_is_found() -> None:
     with PiCameraSource() as camera:
         frames = [camera.read() for _ in range(11)]  # the last group is a short one
     with HailoDetector(find_hef()) as single, HailoDetector(find_hef(), batch_size=4) as grouped:
-        assert single._row_planar
+        assert single._row_planar is driver_maps_safely()
         expected = [single.detect(frame.image) for frame in frames]
         found = [detections for _, detections in grouped.detect_stream(frames)]
     assert found == expected
