@@ -95,7 +95,7 @@ function Counted({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
           <CardSubtitle>Vehicles that crossed a counting line.</CardSubtitle>
         </div>
       </CardHeader>
-      <CardBody className={cn("grid gap-5 transition-opacity", busy && "opacity-60")}>
+      <CardBody className={cn("grid grid-cols-1 gap-5 transition-opacity", busy && "opacity-60")}>
         <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatTile size="tile" label="Vehicles counted" value={<span data-testid="data-traffic-total">{formatCount(stats.total)}</span>} />
           <StatTile
@@ -116,7 +116,7 @@ function Counted({ stats, busy }: { stats: TrafficStats; busy: boolean }) {
         </dl>
 
         {/* The kinds and the lines side by side, each as wide as it needs: names and numbers a thousand pixels apart cannot be read across. */}
-        <div className="grid gap-x-10 gap-y-6 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-10 gap-y-6 lg:grid-cols-2">
           <ClassSplit counts={stats.by_class} label="Counted by kind of vehicle" />
           {stats.lines.length > 0 && (
             <div className="overflow-x-auto">

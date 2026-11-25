@@ -24,7 +24,7 @@ export function ExportCard({ days, range }: { days: number; range: string }) {
         </div>
       </CardHeader>
       <CardBody>
-        <ul className="grid gap-4 sm:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {FILES.map((file) => (
             <li key={file.kind} className="flex min-w-0 flex-col items-start gap-2 rounded-lg bg-sunken p-4" data-testid={`export-${file.kind}`}>
               <p className="text-sm font-medium text-ink">{file.title}</p>

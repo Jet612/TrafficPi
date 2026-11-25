@@ -49,7 +49,7 @@ export function StopViewer({
   const what = passText(row, sign, zone);
   return (
     <Dialog title={`${classSingular(row.label ?? "")} at ${sign}`} icon={<ClassIcon name={row.label ?? ""} className="size-5" />} onClose={onClose}>
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
           <time className="tabular-nums text-ink-2" dateTime={new Date(row.t).toISOString()}>
             {zone === null ? "–" : fullTimeText(row.t, zone)}

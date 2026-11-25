@@ -80,7 +80,7 @@ export function HealthCard() {
           )}
         </div>
       </CardHeader>
-      <CardBody className={cn("grid gap-5 transition-opacity", busy && "opacity-60")}>
+      <CardBody className={cn("grid grid-cols-1 gap-5 transition-opacity", busy && "opacity-60")}>
         {data === null ? (
           <p className="text-sm text-ink-2">{history.error ? "The history could not be loaded. Trying again." : "Loading…"}</p>
         ) : !recorded ? (
@@ -116,7 +116,7 @@ export function HealthCard() {
 function Charts({ rows, timeZone }: { rows: HealthRow[]; timeZone: string }) {
   const ticks = axisTicks(rows, timeZone);
   return (
-    <div className="grid gap-5">
+    <div className="grid grid-cols-1 gap-5">
       <TrendChart
         title="Temperature"
         unit="°C"

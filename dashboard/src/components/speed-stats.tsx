@@ -59,7 +59,7 @@ export function SpeedStatsSection({ stats, busy }: { stats: SpeedStats; busy: bo
             </p>
           </div>
         </CardHeader>
-        <CardBody className={cn("grid gap-4 transition-opacity", busy && "opacity-60")}>
+        <CardBody className={cn("grid grid-cols-1 gap-4 transition-opacity", busy && "opacity-60")}>
           <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatTile label="Average" value={speedValue(figures.mean, units)} note={`over ${plural(figures.count, "vehicle")}`} />
             <StatTile label="Median" value={speedValue(figures.median, units)} note="half went faster" />
@@ -91,7 +91,7 @@ export function SpeedStatsSection({ stats, busy }: { stats: SpeedStats; busy: bo
         testId="data-speeds-histogram"
       />
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <ByLine stats={stats} busy={busy} />
         <ByHour stats={stats} busy={busy} days={days} />
       </div>

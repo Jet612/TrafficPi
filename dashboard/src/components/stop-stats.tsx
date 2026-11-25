@@ -139,7 +139,7 @@ function HowDriversDid({ stats, period, busy }: { stats: StopStats; period: Data
           </CardSubtitle>
         </div>
       </CardHeader>
-      <CardBody className={cn("grid gap-4 transition-opacity", busy && "opacity-60")}>
+      <CardBody className={cn("grid grid-cols-1 gap-4 transition-opacity", busy && "opacity-60")}>
         <ul aria-label="Share of the vehicles by what they did" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
           {OUTCOMES.map((outcome) => (
             <OutcomeTile key={outcome} outcome={outcome} counts={stats.totals} before={stats.previous} beforeText={before} />
@@ -271,7 +271,7 @@ function Highlights({ stats }: { stats: StopStats }) {
         {facts.length === 0 ? (
           <p className="text-sm text-ink-2">Nothing to pick out yet.</p>
         ) : (
-          <dl className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
+          <dl className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
             {facts.map((fact) => (
               <div key={fact.key} data-testid={`fact-${fact.key}`}>
                 <dt className="text-sm text-ink-2">{fact.label}</dt>

@@ -31,7 +31,7 @@ export function Disclosure({
         {title}
         {status && <span className="ml-auto">{status}</span>}
       </summary>
-      <div className="grid gap-4 border-t border-edge px-3 py-3">{children}</div>
+      <div className="grid grid-cols-1 gap-4 border-t border-edge px-3 py-3">{children}</div>
     </details>
   );
 }

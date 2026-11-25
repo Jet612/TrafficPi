@@ -537,15 +537,18 @@ function StopRow({
             )}
           </span>
         )}
+        {/* With room for one line, the time, the kind and the outcome are columns: a list is read down as much as across. */}
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-3">
-          <time className="tabular-nums text-ink" dateTime={new Date(row.t).toISOString()} title={zone === null ? undefined : fullTimeText(row.t, zone)}>
+          <time className="tabular-nums text-ink lg:w-36" dateTime={new Date(row.t).toISOString()} title={zone === null ? undefined : fullTimeText(row.t, zone)}>
             {rowTimeText(row.t, zone, now)}
           </time>
-          <span className="inline-flex items-center gap-1.5 text-ink">
+          <span className="inline-flex items-center gap-1.5 text-ink lg:w-28">
             <ClassIcon name={kind} />
             {classSingular(kind)}
           </span>
-          <StatusBadge level={OUTCOME_LEVEL[row.outcome]}>{OUTCOME_LABEL[row.outcome]}</StatusBadge>
+          <span className="lg:w-40">
+            <StatusBadge level={OUTCOME_LEVEL[row.outcome]}>{OUTCOME_LABEL[row.outcome]}</StatusBadge>
+          </span>
           {showSign && <span className="truncate text-ink-2">{sign}</span>}
           <span className="text-ink-3">{numbersText(row, units)}</span>
         </span>

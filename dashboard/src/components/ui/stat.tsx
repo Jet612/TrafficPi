@@ -22,7 +22,7 @@ export function StatTile({
   value,
   note,
   size = "small",
-  wrap = false,
+  wrap = true,
   className,
   children,
 }: {
@@ -30,7 +30,7 @@ export function StatTile({
   value: React.ReactNode;
   note?: React.ReactNode;
   size?: MetricSize;
-  /** Let a long value break onto a second line, instead of ending in an ellipsis. */
+  /** A long value breaks onto a second line (a cut-off number is a wrong one); false ends it in an ellipsis. */
   wrap?: boolean;
   className?: string;
   children?: React.ReactNode;
