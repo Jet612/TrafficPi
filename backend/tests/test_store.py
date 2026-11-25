@@ -14,7 +14,7 @@ from trafficpi.core.evidence_settings import EvidenceSettings
 from trafficpi.core.stop_hours import StopHours, TimeRange
 from trafficpi.db import create_db_engine, upgrade_to_head
 from trafficpi.db.models import Event
-from trafficpi.db.store import Store
+from trafficpi.db.store import ProfileChanged, Store
 from trafficpi.vision.rules import CountEvent, StopEvent
 
 
@@ -749,3 +749,13 @@ def test_settings_that_are_saved_together_are_all_there_or_not_at_all(store: Sto
     with pytest.raises(Exception, match="serializable"):
         store.set_settings({"a": 3, "b": object()})
     assert store.get_setting("a") == 1 and store.get_setting("b") == [2]
+
+
+def test_a_profile_made_from_an_older_version_is_not_saved_over_a_newer(store: Store) -> None:
+    assert store.set_profile({"lines": []}, base_version=0) == 1
+    assert store.set_profile({"lines": [1]}, base_version=1) == 2
+    for stale in (0, 1, 3):
+        with pytest.raises(ProfileChanged):
+            store.set_profile({"lines": [9]}, base_version=stale)
+    assert store.get_profile() == ({"lines": [1]}, 2)
+    assert store.set_profile({"lines": [3]}) == 3  # whoever does not say saves over it

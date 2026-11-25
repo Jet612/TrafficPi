@@ -9,12 +9,14 @@ import numpy as np
 import pytest
 import websockets.exceptions
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 from websockets.sync.client import connect
 
 from tests.fakes import ScriptedDetector, ScriptedSource, car_crossing
 from trafficpi.db import create_db_engine, upgrade_to_head
 from trafficpi.db.store import Store
 from trafficpi.vision.server import (
+    LOOPBACK_NAMES,
     PreviewEncoder,
     ServerThread,
     create_app,
@@ -212,3 +214,34 @@ def test_encode_jpeg_swaps_to_the_right_channel_order() -> None:
     assert (
         decoded is not None and decoded[4, 4, 2] > 200 and decoded[4, 4, 0] < 60
     )  # BGR: red lives in the last channel
+
+
+@pytest.mark.parametrize("path", ["/health", "/state", "/snapshot.jpg"])
+def test_a_web_page_gets_nothing_from_the_local_interface(
+    service: VisionService, path: str
+) -> None:
+    """A browser on the Pi can reach it, and any page it shows can ask: there is no login here."""
+    client = TestClient(create_app(service, hosts=LOOPBACK_NAMES), base_url="http://127.0.0.1:8001")
+    assert client.get(path).status_code == 200
+    assert client.get(path, headers={"host": "localhost:8001"}).status_code == 200
+    assert client.get(path, headers={"host": "[::1]:8001"}).status_code == 200
+    assert client.get(path, headers={"origin": "http://evil.example"}).status_code == 403
+    assert client.get(path, headers={"host": "evil.example"}).status_code == 403
+
+
+def test_a_web_page_can_neither_listen_nor_ask_for_a_reload(service: VisionService) -> None:
+    client = TestClient(create_app(service, hosts=LOOPBACK_NAMES), base_url="http://127.0.0.1:8001")
+    page = {"origin": "http://127.0.0.1:8001"}  # even one that names this very address
+    assert client.post("/reload", headers=page).status_code == 403
+    assert client.post("/reload").status_code == 200
+    here = {"host": "127.0.0.1:8001"}  # (the test client says "testserver" for a socket)
+    for headers in (page | here, {"host": "evil.example"}):
+        with pytest.raises(WebSocketDisconnect), client.websocket_connect("/live", headers=headers):
+            pass
+    with client.websocket_connect("/live", headers=here) as socket:
+        assert socket.receive_json()["type"] == "state"
+
+
+def test_where_it_listens_for_other_machines_any_name_will_do(service: VisionService) -> None:
+    client = TestClient(create_app(service), base_url="http://camera-pi:8001")
+    assert client.get("/health").status_code == 200

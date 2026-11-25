@@ -15,6 +15,7 @@ not open.
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import sqlite3
 import tarfile
@@ -109,7 +110,10 @@ def create_backup(
                 "with_evidence": with_evidence,
                 "rows": rows,
             }
-            with tarfile.open(partial, "w:gz") as tar:
+            # Private from the first byte, whatever folder and umask it is made with: the password's
+            # hash and the keys are in it.
+            opened = os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(opened, "wb") as file, tarfile.open(fileobj=file, mode="w:gz") as tar:
                 _add_bytes(tar, MANIFEST, json.dumps(manifest, indent=1).encode())
                 _add_file(tar, copy, DATABASE)
                 for name in (SECRET, MAIL_KEY, REFERENCE):

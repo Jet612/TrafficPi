@@ -26,7 +26,7 @@ failed=0
 
 python_weaknesses() {
   (cd "$root/backend" && uv export --locked --no-dev --no-emit-project -o "$tmp/requirements.txt" >/dev/null) \
-    && uvx --from pip-audit pip-audit -r "$tmp/requirements.txt" --require-hashes --no-deps \
+    && uvx --from pip-audit==2.10.1 pip-audit -r "$tmp/requirements.txt" --require-hashes --no-deps \
          --disable-pip --progress-spinner off
 }
 

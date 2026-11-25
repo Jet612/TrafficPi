@@ -58,6 +58,11 @@ class ApiSettings:
             normalize_origin(o) for o in _env_list("TRAFFICPI_ALLOWED_ORIGINS")
         )
     )
+    # Names this Pi answers to besides addresses, names of the local network and what a proxy passes
+    # on (``front_door.HostGuard``): `--allowed-host` or TRAFFICPI_ALLOWED_HOSTS.
+    allowed_hosts: tuple[str, ...] = field(
+        default_factory=lambda: _env_list("TRAFFICPI_ALLOWED_HOSTS")
+    )
     # Failed logins allowed per window, per client address and per username.
     login_attempts: int = 8
     login_window_s: int = 600

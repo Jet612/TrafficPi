@@ -45,7 +45,7 @@ from trafficpi.vision.metrics import decode_throttled
 from trafficpi.vision.profile import CompiledProfile, load_compiled_profile
 from trafficpi.vision.recorder import DetectionLogWriter
 from trafficpi.vision.replay import replay_log
-from trafficpi.vision.server import ServerThread
+from trafficpi.vision.server import LOOPBACK_NAMES, ServerThread
 from trafficpi.vision.server import create_app as create_server_app
 from trafficpi.vision.service import ServiceConfig, VisionService
 from trafficpi.vision.shutdown import StopRequest
@@ -552,8 +552,10 @@ def cmd_run(args: argparse.Namespace) -> int:
         if (args.demo or args.replay)
         else {**hailo_identity(), "model": model}
     )
+    # Reached from this machine only, by its own names, unless the owner said otherwise.
+    hosts = LOOPBACK_NAMES if args.host in LOOPBACK_NAMES else None
     server = ServerThread(
-        create_server_app(service, snapshot=snapshot), host=args.host, port=args.port
+        create_server_app(service, hosts=hosts, snapshot=snapshot), host=args.host, port=args.port
     )
     # Under systemd (Type=notify, WatchdogSec=) the service says when it is up and, while its
     # camera loop moves, that it is alive; a loop stuck in a call that never returns stops the

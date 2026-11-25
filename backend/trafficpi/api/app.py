@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import ipaddress
 import logging
 import shutil
@@ -37,6 +38,8 @@ from trafficpi.api import (
 )
 from trafficpi.api.auth import (
     COOKIE_NAME,
+    DEVICE_COOKIE,
+    DEVICE_MAX_AGE_S,
     Busy,
     HashingSlots,
     LoginThrottle,
@@ -48,6 +51,7 @@ from trafficpi.api.auth import (
     password_stamp,
     verify_password,
 )
+from trafficpi.api.front_door import HostGuard
 from trafficpi.api.limits import DEFAULT_BODY_BYTES, PROFILE_BODY_BYTES, BodyLimit
 from trafficpi.api.schemas import (
     AcceleratorStatus,
@@ -99,7 +103,9 @@ from trafficpi.db.mail_store import MailStore
 from trafficpi.db.store import (
     STOP_OUTCOMES,
     EventRow,
+    ProfileChanged,
     Store,
+    UserRow,
     evidence_values,
     open_store,
     trail_values,
@@ -123,6 +129,7 @@ MAX_ID = 2**63 - 1
 # An open stream is asked this often whether its login still holds, so that setting a new password
 # ends what is being watched too, and not only the next request.
 SESSION_RECHECK_S = 15.0
+MAX_SOCKETS = 32  # live sockets at once
 MAX_PREVIEWS = 12  # streams of the camera at once: each takes 2 Mbit/s, and a thread now and then
 EVIDENCE_CACHE = "private, max-age=86400"  # a picture or a clip is never changed once it is written
 SECURITY_HEADERS = {
@@ -144,6 +151,7 @@ class ApiContext:
     settings: ApiSettings
     store: Store
     signer: SessionSigner
+    devices: SessionSigner  # for browsers that have logged in before (DEVICE_COOKIE)
     throttle: LoginThrottle
     hashing: HashingSlots  # how many password hashes may run at once
     vision: VisionClient
@@ -156,7 +164,9 @@ class ApiContext:
     busy_logged_at: float = float("-inf")  # time.monotonic() of the last "too busy to log in" line
     started: float = field(default_factory=time.monotonic)  # for the API's own uptime
     sizes: machine.TtlCache = field(default_factory=machine.TtlCache)
-    previews: int = 0  # how many viewers the camera's stream has now (touched on the loop only)
+    # How many viewers the camera's stream and the live socket have now (touched on the loop only).
+    previews: int = 0
+    sockets: int = 0
 
 
 def _ctx(request: Request) -> ApiContext:
@@ -211,17 +221,33 @@ def _same_host(peer: str, trusted: tuple[str, ...]) -> bool:
 
 def _client_address(request: Request, settings: ApiSettings) -> str:
     """Who is asking. The connection's own address, unless it comes from a trusted proxy that says
-    otherwise: Cloudflare's header, else the last address in X-Forwarded-For (what the proxy itself
-    saw; a client can write anything before it). A header that is not an address is not believed."""
+    otherwise: the last address in X-Forwarded-For (what the proxy itself saw; a client can write
+    anything before it, in the same line or in one of its own), else Cloudflare's header, which a
+    proxy that is not Cloudflare's passes on as the client wrote it. A header that is not an address
+    is not believed."""
     peer = request.client.host if request.client else "unknown"
     if settings.trust_proxy_headers and _same_host(peer, settings.trusted_proxies):
-        claimed = _address(request.headers.get("cf-connecting-ip", ""))
+        forwarded = ",".join(request.headers.getlist("x-forwarded-for"))
+        claimed = _address(forwarded.split(",")[-1]) if forwarded else None
         if claimed is None:
-            forwarded = request.headers.get("x-forwarded-for", "")
-            claimed = _address(forwarded.split(",")[-1]) if forwarded else None
+            claimed = _address(request.headers.get("cf-connecting-ip", ""))
         if claimed is not None:
             return claimed
     return peer
+
+
+def _limited_as(address: str) -> str:
+    """What failed logins from an address are counted against. One subscriber usually has a whole
+    /64 of IPv6 addresses to choose from, so all of it is counted as one."""
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return address
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return str(ip.ipv4_mapped)
+        return str(ipaddress.ip_network((ip, 64), strict=False))
+    return str(ip)
 
 
 def _same_origin(origin: str | None, host: str | None, allowed: tuple[str, ...] = ()) -> bool:
@@ -361,12 +387,12 @@ def create_app(
         store = open_store(settings.data_dir)
     clock = WallClock()
     mail = MailStore(store)
+    secret = load_or_create_secret(settings.secret_path)
     ctx = ApiContext(
         settings=settings,
         store=store,
-        signer=SessionSigner(
-            load_or_create_secret(settings.secret_path), settings.session_max_age_s
-        ),
+        signer=SessionSigner(secret, settings.session_max_age_s),
+        devices=SessionSigner(secret, DEVICE_MAX_AGE_S, salt="trafficpi-device"),
         throttle=LoginThrottle(settings.login_attempts, settings.login_window_s),
         hashing=HashingSlots(settings.hashing_slots),
         vision=vision or VisionClient(settings.vision_url),
@@ -440,6 +466,13 @@ def create_app(
         },
     )
 
+    # Outermost of all: a request for a name that is not this Pi's goes no further.
+    app.add_middleware(
+        HostGuard,
+        allowed=(*settings.allowed_hosts, *(urlparse(o).netloc for o in settings.allowed_origins)),
+        trusted_proxies=settings.trusted_proxies if settings.trust_proxy_headers else (),
+    )
+
     # --- public ----------------------------------------------------------------------------------
 
     @app.get("/api/health")
@@ -450,18 +483,35 @@ def create_app(
     def auth_state() -> AuthState:
         return AuthState(configured=ctx.store.user_count() > 0)
 
+    def login_keys(
+        request: Request, user: UserRow | None, username: str, address: str
+    ) -> tuple[str, ...]:
+        """What a wrong password counts against: the address and the user name, or, for a browser
+        that has logged in as this user since the password was set, that browser alone."""
+        token = request.cookies.get(DEVICE_COOKIE)
+        device = ctx.devices.read(token)
+        if (
+            token is not None
+            and device is not None
+            and user is not None
+            and device.username == user.username
+            and device.stamp == password_stamp(user.password_hash)
+        ):
+            return (f"device:{hashlib.sha256(token.encode()).hexdigest()[:16]}",)
+        return (f"ip:{_limited_as(address)}", f"user:{username}")
+
     @app.post("/api/auth/login", status_code=204)
     def login(body: LoginRequest, request: Request) -> Response:
         username = normalize_username(body.username)
         address = _client_address(request, settings)
-        keys = (f"ip:{address}", f"user:{username}")
+        user = ctx.store.get_user(username)
+        keys = login_keys(request, user, username, address)
         if ctx.throttle.blocked(*keys):
             raise HTTPException(
                 status_code=429,
                 detail="too many failed logins; try again later",
                 headers={"Retry-After": str(ctx.throttle.retry_after_s(*keys))},
             )
-        user = ctx.store.get_user(username)
         try:
             with ctx.hashing.take():
                 verified = verify_password(
@@ -491,9 +541,14 @@ def create_app(
             log.warning("failed login for %s from %s", who, address)
             reached = ctx.throttle.record_failure(*keys)
             if reached:
-                names = [f"address {address}"] if keys[0] in reached else []
-                if keys[1] in reached:
-                    names.append(f"user {user.username!r}" if user else "an unknown user name")
+                names = []
+                for key in reached:
+                    if key.startswith("device:"):
+                        names.append(f"a browser that has logged in before, at {address}")
+                    elif key.startswith("ip:"):
+                        names.append(f"address {key.removeprefix('ip:')}")
+                    else:
+                        names.append(f"user {user.username!r}" if user else "an unknown user name")
                 log.warning(
                     "locked out %s for %d s: too many failed logins",
                     " and ".join(names),
@@ -515,6 +570,15 @@ def create_app(
             samesite="strict",
             secure=_by_https(request),
             path="/",
+        )
+        response.set_cookie(
+            DEVICE_COOKIE,
+            ctx.devices.issue(user.username, password_stamp(password_hash)),
+            max_age=DEVICE_MAX_AGE_S,
+            httponly=True,
+            samesite="strict",
+            secure=_by_https(request),
+            path="/api/auth/login",  # it is sent with logins and nothing else
         )
         return response
 
@@ -918,9 +982,23 @@ def create_app(
         )
 
     @app.put("/api/profile", response_model=ProfileSaved)
-    async def put_profile(user: User, profile: Profile) -> ProfileSaved:
+    async def put_profile(
+        user: User,
+        profile: Profile,
+        base_version: Annotated[int | None, Query(ge=0, le=MAX_ID)] = None,
+    ) -> ProfileSaved:
+        """Save the profile. With ``base_version``, the version it was made from: a 409 if another
+        has been saved since, so that two open pages do not undo each other's work."""
         document, now_ms = profile.model_dump(mode="json"), ctx.clock.now_ms()
-        version = await run_in_threadpool(ctx.store.set_profile, document, now_ms=now_ms)
+        try:
+            version = await run_in_threadpool(
+                ctx.store.set_profile, document, now_ms=now_ms, base_version=base_version
+            )
+        except ProfileChanged as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="the lines and zones have been changed elsewhere since this page read them",
+            ) from exc
         return ProfileSaved(version=version, vision_notified=await ctx.vision.reload())
 
     @app.post("/api/profile/check", response_model=ProfileCheck)
@@ -1067,14 +1145,20 @@ def create_app(
 
     @app.websocket("/api/live")
     async def live(websocket: WebSocket) -> None:
-        cookie = websocket.cookies.get(COOKIE_NAME)
-        allowed = await run_in_threadpool(_logged_in_user, ctx, cookie) is not None
-        if not allowed or not _same_origin(
+        if not _same_origin(
             websocket.headers.get("origin"), websocket.headers.get("host"), settings.allowed_origins
         ):
-            await websocket.close(code=1008)
+            await websocket.close(code=1008)  # before it is accepted: another site learns nothing
             return
+        cookie = websocket.cookies.get(COOKIE_NAME)
+        allowed = await run_in_threadpool(_logged_in_user, ctx, cookie) is not None
         await websocket.accept()
+        if not allowed or ctx.sockets >= MAX_SOCKETS:
+            # Accepted first: a browser is told the code only of a socket that was open, and the
+            # dashboard asks for the password when it is 1008 (1013 is "try again later").
+            await websocket.close(code=1008 if not allowed else 1013)
+            return
+        ctx.sockets += 1
 
         async def relay() -> None:
             while not ctx.stopping.is_set():
@@ -1113,6 +1197,7 @@ def create_app(
         try:
             await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
         finally:
+            ctx.sockets -= 1
             for task in tasks:
                 task.cancel()
             # Not gather: if this handler is itself being cancelled, gather would replace that

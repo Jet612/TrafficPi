@@ -552,3 +552,26 @@ def test_without_a_given_time_a_backup_is_named_by_the_utc_clock(
     stamp = archive.name.removeprefix("trafficpi-backup-").removesuffix(".tar.gz")
     parsed = datetime.strptime(stamp, "%Y%m%d-%H%M%S").replace(tzinfo=UTC)
     assert abs((datetime.now(UTC) - parsed).total_seconds()) < 120
+
+
+def test_a_backup_is_private_from_its_first_byte(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """It holds the password's hash and the keys, and may be written to a folder others can read."""
+    data, folder = tmp_path / "data", tmp_path / "shared"
+    open_store(data).close()
+    folder.mkdir()
+    modes = []
+    real = backup._add_file
+
+    def look(tar, path, name):  # type: ignore[no-untyped-def]
+        modes.extend(p.stat().st_mode & 0o777 for p in folder.glob(".*.partial"))
+        real(tar, path, name)
+
+    monkeypatch.setattr(backup, "_add_file", look)
+    before = os.umask(0o000)
+    try:
+        backup.create_backup(data, folder)
+    finally:
+        os.umask(before)
+    assert modes and set(modes) == {0o600}

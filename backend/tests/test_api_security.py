@@ -19,7 +19,7 @@ from httpx2 import Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from trafficpi.api.app import create_app
-from trafficpi.api.auth import hash_password
+from trafficpi.api.auth import hash_password, load_or_create_secret
 from trafficpi.api.limits import BodyLimit
 from trafficpi.api.settings import ApiSettings
 from trafficpi.api.vision_client import VisionClient
@@ -197,16 +197,28 @@ def test_the_address_the_proxy_saw_beats_one_the_client_wrote_in_x_forwarded_for
         assert wrong_logins(c, tries) == [401, 401, 429]  # always 5.5.5.5, whatever came before it
 
 
-def test_cloudflares_header_beats_x_forwarded_for(tmp_path: Path, store: Store) -> None:
+def test_the_proxys_own_line_beats_cloudflares_header(tmp_path: Path, store: Store) -> None:
+    """Cloudflare writes the visitor's address in both, so they agree behind a tunnel. Another proxy
+    passes Cloudflare's header on as the client wrote it, and only its own line can be believed."""
     app = make_app(
         tmp_path, store, login_attempts=2, trust_proxy_headers=True, trusted_proxies=("testclient",)
     )
     with TestClient(app) as c:
         tries = [
-            {"cf-connecting-ip": "4.4.4.4", "x-forwarded-for": f"6.6.6.{i}, 3.3.3.{i}"}
+            {"cf-connecting-ip": f"4.4.4.{i}", "x-forwarded-for": f"6.6.6.{i}, 3.3.3.3"}
             for i in range(3)
         ]
-        assert wrong_logins(c, tries) == [401, 401, 429]  # 4.4.4.4 every time
+        assert wrong_logins(c, tries) == [401, 401, 429]  # 3.3.3.3 every time
+    with TestClient(
+        make_app(
+            tmp_path,
+            store,
+            login_attempts=2,
+            trust_proxy_headers=True,
+            trusted_proxies=("testclient",),
+        )
+    ) as c:  # with no such line there is Cloudflare's
+        assert wrong_logins(c, [{"cf-connecting-ip": "4.4.4.4"}] * 3) == [401, 401, 429]
 
 
 def test_a_proxy_header_that_is_not_an_address_is_ignored(tmp_path: Path, store: Store) -> None:
@@ -703,3 +715,104 @@ def test_a_number_too_large_for_the_database_is_refused_and_not_an_error(
     logged_in: TestClient, path: str
 ) -> None:
     assert logged_in.get(path).status_code == 422
+
+
+# --- somebody else's guesses do not lock the owner out -------------------------------------------
+
+
+def from_address(app: FastAPI, address: str) -> TestClient:
+    return TestClient(app, base_url="http://testserver", client=(address, 50_000))
+
+
+def test_a_browser_that_has_logged_in_before_is_not_locked_out_by_others(app: FastAPI) -> None:
+    owner = from_address(app, "192.168.1.20")
+    assert owner.post("/api/auth/login", json=LOGIN).status_code == 204
+    wrong = {**LOGIN, "password": "not the password"}
+    for n in range(8):  # from as many addresses, so that only the user name is locked
+        stranger = from_address(app, f"203.0.113.{n}")
+        assert stranger.post("/api/auth/login", json=wrong).status_code == 401
+    assert from_address(app, "198.51.100.7").post("/api/auth/login", json=LOGIN).status_code == 429
+    assert owner.post("/api/auth/login", json=LOGIN).status_code == 204
+
+
+def test_a_known_browser_has_its_own_limit_and_not_none(app: FastAPI) -> None:
+    owner = from_address(app, "192.168.1.20")
+    assert owner.post("/api/auth/login", json=LOGIN).status_code == 204
+    wrong = {**LOGIN, "password": "not the password"}
+    for _ in range(8):
+        assert owner.post("/api/auth/login", json=wrong).status_code == 401
+    assert owner.post("/api/auth/login", json=LOGIN).status_code == 429
+    # and its wrong tries lock nobody else
+    assert from_address(app, "192.168.1.21").post("/api/auth/login", json=LOGIN).status_code == 204
+
+
+def test_the_device_cookie_opens_nothing_and_dies_with_the_password(
+    app: FastAPI, store: Store
+) -> None:
+    owner = from_address(app, "192.168.1.20")
+    response = owner.post("/api/auth/login", json=LOGIN)
+    (kept,) = [c for c in response.headers.get_list("set-cookie") if c.startswith("trafficpi_dev")]
+    assert "HttpOnly" in kept and "SameSite=strict" in kept and "Path=/api/auth/login" in kept
+    token = kept.split(";")[0].split("=", 1)[1]
+    thief = from_address(app, "203.0.113.5")
+    for name in ("trafficpi_session", "trafficpi_device"):
+        thief.cookies.set(name, token)
+        assert thief.get("/api/auth/me").status_code == 401
+    store.set_password_hash("admin", hash_password("another password"))
+    wrong = {**LOGIN, "password": "not the password"}
+    for n in range(8):
+        from_address(app, f"203.0.113.{n}").post("/api/auth/login", json=wrong)
+    assert owner.post("/api/auth/login", json=wrong).status_code == 429  # a stranger like the rest
+
+
+def test_the_addresses_of_one_ipv6_network_are_limited_as_one(app: FastAPI) -> None:
+    for n in range(8):
+        guess = {"username": f"somebody{n}", "password": "not the password"}
+        client = from_address(app, f"2001:db8:1:2::{n + 1}")
+        assert client.post("/api/auth/login", json=guess).status_code == 401
+    assert (
+        from_address(app, "2001:db8:1:2::ff").post("/api/auth/login", json=LOGIN).status_code == 429
+    )
+    assert (
+        from_address(app, "2001:db8:1:3::1").post("/api/auth/login", json=LOGIN).status_code == 204
+    )
+
+
+def test_a_clients_own_forwarded_lines_are_not_believed(tmp_path: Path, store: Store) -> None:
+    """What the proxy saw is in the last line it adds; a client can write any before it."""
+    app = make_app(tmp_path, store, trust_proxy_headers=True)
+    for n in range(8):
+        headers = [
+            ("cf-connecting-ip", f"198.51.100.{n}"),  # Tailscale passes this on as it came
+            ("x-forwarded-for", f"198.51.100.{n}"),
+            ("x-forwarded-for", "203.0.113.77"),
+        ]
+        guess = {"username": f"somebody{n}", "password": "not the password"}
+        client = from_address(app, "127.0.0.1")
+        assert client.post("/api/auth/login", json=guess, headers=headers).status_code == 401
+    blocked = from_address(app, "127.0.0.1").post(
+        "/api/auth/login", json=LOGIN, headers=[("x-forwarded-for", "203.0.113.77")]
+    )
+    assert blocked.status_code == 429
+
+
+# --- the key that signs the sessions --------------------------------------------------------------
+
+
+def test_an_empty_key_is_replaced_and_a_short_one_is_refused(tmp_path: Path) -> None:
+    path = tmp_path / "secret.key"
+    path.write_text("")
+    made = load_or_create_secret(path)
+    assert len(made) >= 64 and load_or_create_secret(path) == made
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert [p.name for p in tmp_path.iterdir()] == ["secret.key"]
+    path.write_text("short\n")
+    with pytest.raises(RuntimeError, match="too short"):
+        load_or_create_secret(path)
+
+
+def test_a_name_that_is_not_the_pis_is_refused_before_anything_else(app: FastAPI) -> None:
+    client = from_address(app, "192.168.1.50")
+    evil = {"host": "evil.example", "origin": "http://evil.example"}
+    assert client.post("/api/auth/login", json=LOGIN, headers=evil).status_code == 421
+    assert client.get("/api/health", headers=evil).status_code == 421

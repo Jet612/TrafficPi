@@ -11,13 +11,15 @@ import asyncio
 import contextlib
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 
 import cv2
 import numpy as np
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.datastructures import Headers
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from trafficpi.vision.service import LiveState, VisionService
 
@@ -84,20 +86,51 @@ def mjpeg_parts(
         last_sent = time.monotonic()
 
 
+LOOPBACK_NAMES = frozenset({"127.0.0.1", "localhost", "::1"})
+
+
+class NoWebPages:
+    """Refuses a request that a web page could have made. This interface has no login, because only
+    programs on this machine reach it; a browser on this machine is one, and any page it shows can
+    ask it for things. Such a request carries the page's Origin, or (after DNS rebinding) its name
+    as the Host. ``hosts`` are the names this is reached by; None does not look at them."""
+
+    def __init__(self, app: ASGIApp, hosts: Collection[str] | None) -> None:
+        self.app = app
+        self.hosts = hosts
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] in ("http", "websocket"):
+            headers = Headers(scope=scope)
+            host = headers.get("host", "")
+            name = host[1 : host.find("]")] if host.startswith("[") else host.partition(":")[0]
+            if "origin" in headers or (self.hosts is not None and name not in self.hosts):
+                if scope["type"] == "websocket":
+                    await send({"type": "websocket.close", "code": 1008})
+                else:
+                    refusal = JSONResponse({"error": "not for web pages"}, status_code=403)
+                    await refusal(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
 def create_app(
     service: VisionService,
     *,
+    hosts: Collection[str] | None = None,
     snapshot: SnapshotProvider | None = None,
     preview_fps: float = 10.0,
     live_hz: float = 10.0,
     jpeg_quality: int = 75,
 ) -> FastAPI:
-    """The web app for ``service``. ``snapshot`` gives a full-size still (default: latest frame)."""
+    """The web app for ``service``. ``snapshot`` gives a full-size still (default: latest frame);
+    ``hosts`` are the names requests may use (see :class:`NoWebPages`; None: any)."""
     live = service.live
     encoder = PreviewEncoder(live, jpeg_quality)
     app = FastAPI(title="TrafficPi vision", docs_url=None, redoc_url=None, openapi_url=None)
     # Set by ServerThread.stop() so open preview streams end instead of holding up shutdown.
     app.state.stopping = threading.Event()
+    app.add_middleware(NoWebPages, hosts=hosts)
 
     @app.get("/health")
     def health() -> dict[str, object]:

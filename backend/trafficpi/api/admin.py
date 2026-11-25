@@ -210,6 +210,11 @@ def cmd_restore(args: argparse.Namespace) -> int:
     )
     if report.set_aside is not None:
         print(f"what it replaced is in {report.set_aside}; delete that folder when you are happy")
+    print(
+        "the password, the session key and the mail key are now the ones from that day: if one of "
+        "them was changed since because somebody knew it, change it again "
+        "(trafficpi-admin set-password ends every login)"
+    )
     print("start the services again: sudo systemctl start trafficpi-vision trafficpi-api")
     return 0
 

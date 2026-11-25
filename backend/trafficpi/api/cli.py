@@ -16,12 +16,15 @@ from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
 
 from trafficpi.api.app import create_app
+from trafficpi.api.front_door import MAX_REQUEST_HEAD, PatientProtocol
 from trafficpi.api.settings import ApiSettings, normalize_origin
 from trafficpi.core.notify import notify, watchdog_period
 from trafficpi.core.paths import DATA_DIR_HELP
 from trafficpi.mail.scheduler import TICK_S as MAIL_TICK_S
 
 log = logging.getLogger("trafficpi.api")
+
+MAX_SOCKET_MESSAGE = 4096  # bytes; the dashboard sends nothing over the live socket
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -48,6 +51,15 @@ def build_parser() -> argparse.ArgumentParser:
         help="also accept requests from a page at this origin, for example http://127.0.0.1:3100, "
         "the dashboard's development server. Development only: a listed origin can act as a "
         "logged-in user. May be repeated.",
+    )
+    parser.add_argument(
+        "--allowed-host",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="also answer to this name. Addresses, names of the local network (.local, .lan, "
+        ".ts.net and the like, or without a dot) and the names a proxy on this machine passes on "
+        "need no listing; any other is refused. May be repeated.",
     )
     parser.add_argument(
         "--trust-proxy-headers",
@@ -130,6 +142,7 @@ def settings_from(args: argparse.Namespace) -> ApiSettings:
         "trust_proxy_headers": True if args.trust_proxy_headers else None,
         "trusted_proxies": (*ApiSettings().trusted_proxies, *args.trusted_proxy) or None,
         "allowed_origins": tuple(normalize_origin(o) for o in args.allow_origin) or None,
+        "allowed_hosts": (*ApiSettings().allowed_hosts, *args.allowed_host) or None,
         "mail_transport": args.mail_transport,
     }
     return dataclasses.replace(
@@ -162,6 +175,10 @@ def main(argv: list[str] | None = None) -> int:
         server_header=False,
         # Our own setting decides whom to believe about the client address (see ApiSettings).
         proxy_headers=False,
+        # A request has to arrive whole, soon, and with headers of a sensible size (front_door).
+        http=PatientProtocol,
+        h11_max_incomplete_event_size=MAX_REQUEST_HEAD,
+        ws_max_size=MAX_SOCKET_MESSAGE,
         # Open streams end when shutdown starts (see Server); this only catches stragglers.
         timeout_graceful_shutdown=3,
     )

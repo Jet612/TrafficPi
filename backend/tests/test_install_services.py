@@ -135,3 +135,29 @@ def test_a_journal_setting_that_is_in_place_is_not_installed_again() -> None:
             assert "is in place already" in said and "systemd-journald" not in said
             return
     assert "+ sudo systemctl restart systemd-journald" in said
+
+
+UNITS = Path(__file__).parents[2] / "deploy" / "systemd"
+
+
+@pytest.mark.parametrize("unit", ["trafficpi-api.service", "trafficpi-vision.service"])
+def test_a_service_sees_the_checkout_and_its_data_and_nothing_else_in_the_home_folders(
+    unit: str,
+) -> None:
+    """With the home folders only read-only, /run/user was there too: the login user's own systemd
+    answered on its D-Bus, and started programs outside the sandbox for whoever asked."""
+    lines = (UNITS / unit).read_text().splitlines()
+    for option in (
+        "NoNewPrivileges=yes",
+        "ProtectSystem=strict",
+        "ProtectHome=tmpfs",
+        "BindReadOnlyPaths=@INSTALL_DIR@",
+        "BindPaths=@DATA_DIR@",
+        "ReadWritePaths=@DATA_DIR@",
+    ):
+        assert option in lines, option
+
+
+def test_the_web_service_cannot_reach_other_processes_of_its_user() -> None:
+    lines = (UNITS / "trafficpi-api.service").read_text().splitlines()
+    assert {"PrivateUsers=yes", "MemoryDenyWriteExecute=yes", "LimitNOFILE=65536"} <= set(lines)

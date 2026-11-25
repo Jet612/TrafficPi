@@ -47,7 +47,11 @@ OOMScoreAdjust=-300
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
-ProtectHome=read-only
+# Of the home folders it sees this checkout (read-only) and its data; and not /run/user, where the
+# login user's own systemd and D-Bus listen (see trafficpi-api.service).
+ProtectHome=tmpfs
+BindReadOnlyPaths=@INSTALL_DIR@
+BindPaths=@DATA_DIR@
 ReadWritePaths=@DATA_DIR@
 ProtectKernelModules=yes
 ProtectKernelLogs=yes

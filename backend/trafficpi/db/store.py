@@ -20,6 +20,7 @@ from sqlalchemy import (
     literal,
     or_,
     select,
+    update,
 )
 from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
@@ -195,6 +196,10 @@ def evidence_values(settings: EvidenceSettings) -> dict[str, Any]:
         ev.KEEP_ROLLING_KEY: settings.keep_rolling,
         ev.KEEP_DID_NOT_STOP_KEY: settings.keep_did_not_stop,
     }
+
+
+class ProfileChanged(Exception):
+    """Another version of the profile has been saved since the one this was made from."""
 
 
 class Store:
@@ -976,11 +981,30 @@ class Store:
             row = s.get(Profile, self.camera_id)
             return None if row is None else (row.document, row.version)
 
-    def set_profile(self, document: dict[str, Any], *, now_ms: int | None = None) -> int:
-        """Save the configuration document; returns the new version."""
+    def set_profile(
+        self,
+        document: dict[str, Any],
+        *,
+        now_ms: int | None = None,
+        base_version: int | None = None,
+    ) -> int:
+        """Save the configuration document; returns the new version.
+
+        ``base_version`` is the version the document was made from (0: none was saved). If another
+        is there by now, nothing is saved and ``ProfileChanged`` is raised; None saves over it.
+        """
         now = WallClock().now_ms() if now_ms is None else now_ms
         with self._session() as s:
+            # First a write, so that two that come together take turns: SQLite's transactions
+            # begin by reading, and both would read the same version.
+            s.execute(
+                update(Profile)
+                .where(Profile.camera_id == self.camera_id)
+                .values(version=Profile.version)
+            )
             row = s.get(Profile, self.camera_id)
+            if base_version is not None and base_version != (0 if row is None else row.version):
+                raise ProfileChanged
             if row is None:
                 s.add(
                     Profile(camera_id=self.camera_id, document=document, version=1, updated_at=now)

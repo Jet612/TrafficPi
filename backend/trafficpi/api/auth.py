@@ -20,7 +20,13 @@ from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from trafficpi.core.paths import ensure_private_dir
 
 COOKIE_NAME = "trafficpi_session"
+# Kept by a browser that has logged in before, and sent with logins only. It opens nothing: wrong
+# passwords from such a browser are counted on their own, so that somebody else's guesses, which
+# lock the user name for everyone, do not lock the owner out of their own Pi.
+DEVICE_COOKIE = "trafficpi_device"
+DEVICE_MAX_AGE_S = 180 * 24 * 3600
 MIN_PASSWORD_LENGTH = 10
+MIN_SECRET_LENGTH = 32  # characters; the ones made here have 64
 
 _hasher = PasswordHasher()  # argon2id with the library's current recommended parameters
 
@@ -57,14 +63,30 @@ def password_stamp(password_hash: str) -> str:
 
 
 def load_or_create_secret(path: Path) -> str:
-    """The key that signs session cookies, created (readable by the owner only) on first use."""
+    """The key that signs session cookies, created (readable by the owner only) on first use.
+
+    An empty file (a crash while it was written, a full disk) is as good as none and is replaced. A
+    key that is there but too short to be one is refused: anyone could guess it.
+    """
     if path.exists():
-        return path.read_text(encoding="utf-8").strip()
+        kept = path.read_text(encoding="utf-8").strip()
+        if len(kept) >= MIN_SECRET_LENGTH:
+            return kept
+        if kept:
+            raise RuntimeError(
+                f"{path} is too short to be a session key; delete it and a new one is made "
+                "(every login ends)"
+            )
     ensure_private_dir(path.parent)
     secret = secrets.token_urlsafe(48)
-    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}")
+    temporary.unlink(missing_ok=True)
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as file:
         file.write(secret + "\n")
+        file.flush()
+        os.fsync(file.fileno())
+    temporary.replace(path)  # a reader never sees half a key
     return secret
 
 
@@ -74,10 +96,13 @@ class Session(NamedTuple):
 
 
 class SessionSigner:
-    """Signed, expiring session tokens. Nothing is stored on the server."""
+    """Signed, expiring session tokens. Nothing is stored on the server.
 
-    def __init__(self, secret: str, max_age_s: int) -> None:
-        self._serializer = URLSafeTimedSerializer(secret, salt="trafficpi-session")
+    ``salt`` keeps tokens for one purpose from being taken for another's.
+    """
+
+    def __init__(self, secret: str, max_age_s: int, *, salt: str = "trafficpi-session") -> None:
+        self._serializer = URLSafeTimedSerializer(secret, salt=salt)
         self.max_age_s = max_age_s
 
     def issue(self, username: str, stamp: str) -> str:

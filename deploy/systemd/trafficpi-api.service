@@ -20,6 +20,11 @@ ExecStart=@INSTALL_DIR@/backend/.venv/bin/trafficpi-api
 Restart=always
 RestartSec=5
 TimeoutStopSec=20
+# Connections that only take up room are closed after a while (api/front_door.py); until then there
+# is room for a great many of them. And nobody fills the journal by sending nonsense.
+LimitNOFILE=65536
+LogRateLimitIntervalSec=30s
+LogRateLimitBurst=1000
 
 # If memory runs short, this is the service the kernel stops, not the vision service that counts
 # the traffic: a higher score for the out-of-memory killer (it works everywhere), and a limit of
@@ -40,8 +45,16 @@ NoNewPrivileges=yes
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectSystem=strict
-ProtectHome=read-only
+# The service sees this checkout (read-only) and its data in the home folders, and nothing else in
+# them; nor /run/user, where the login user's own systemd and D-Bus listen: a program that could
+# talk to those would start another one outside this sandbox. PrivateUsers closes the other way out,
+# through /proc/<a process of the same user>/root.
+ProtectHome=tmpfs
+BindReadOnlyPaths=@INSTALL_DIR@
+BindPaths=@DATA_DIR@
 ReadWritePaths=@DATA_DIR@
+PrivateUsers=yes
+MemoryDenyWriteExecute=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 CapabilityBoundingSet=
 ProtectKernelTunables=yes

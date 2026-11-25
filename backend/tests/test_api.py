@@ -199,10 +199,10 @@ def test_a_new_password_ends_the_sessions_made_with_the_old_one(
     from starlette.websockets import WebSocketDisconnect
 
     with (
+        logged_in.websocket_connect("/api/live") as socket,
         pytest.raises(WebSocketDisconnect) as refused,
-        logged_in.websocket_connect("/api/live"),
     ):
-        pass
+        socket.receive_json()
     assert refused.value.code == 1008
     again = {"username": "admin", "password": "another long password"}
     assert logged_in.post("/api/auth/login", json=again).status_code == 204
@@ -920,9 +920,35 @@ def test_relays_answer_503_when_the_camera_is_unreachable(
 def test_the_live_socket_refuses_visitors_who_are_not_logged_in(client: TestClient) -> None:
     from starlette.websockets import WebSocketDisconnect
 
-    with pytest.raises(WebSocketDisconnect) as refused, client.websocket_connect("/api/live"):
-        pass
+    # Accepted first: a browser is told the code only of a socket that was open, and 1008 is how the
+    # dashboard knows to ask for the password.
+    with (
+        client.websocket_connect("/api/live") as socket,
+        pytest.raises(WebSocketDisconnect) as refused,
+    ):
+        socket.receive_json()
     assert refused.value.code == 1008
+
+
+def test_a_socket_too_many_is_told_to_try_again_later(logged_in: TestClient) -> None:
+    ctx = logged_in.app.state.ctx  # type: ignore[attr-defined]
+    ctx.sockets = 32
+    with (
+        logged_in.websocket_connect("/api/live") as socket,
+        pytest.raises(WebSocketDisconnect) as refused,
+    ):
+        socket.receive_json()
+    assert refused.value.code == 1013 and ctx.sockets == 32
+
+
+def test_two_pages_do_not_undo_each_others_lines(logged_in: TestClient) -> None:
+    version = logged_in.put("/api/profile", json=LINES).json()["version"]
+    put = lambda base: logged_in.put(f"/api/profile?base_version={base}", json=LINES)  # noqa: E731
+    assert put(version).json()["version"] == version + 1
+    stale = put(version)  # a page that has been open since before that
+    assert stale.status_code == 409 and "changed elsewhere" in stale.json()["detail"]
+    assert logged_in.get("/api/profile").json()["version"] == version + 1
+    assert put(-1).status_code == 422
 
 
 def test_the_live_socket_refuses_a_foreign_origin(logged_in: TestClient) -> None:

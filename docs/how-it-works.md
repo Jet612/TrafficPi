@@ -157,7 +157,7 @@ backend/trafficpi/
 └── api/         program 2
     ├── cli.py              the command `trafficpi-api`
     ├── app.py              all the addresses (routes)
-    ├── auth.py  limits.py  static.py
+    ├── front_door.py  auth.py  limits.py  static.py
     ├── stats.py  analytics.py  export.py  system_history.py  trail_views.py
     ├── schemas.py          the shape of every answer
     └── admin.py  backup.py the command `trafficpi-admin`
@@ -444,7 +444,7 @@ A little web server on another thread (`vision/server.py`) reads from it:
 | `WS /live` | the state, ten times a second, over a WebSocket |
 | `POST /reload` | "read the profile and the settings again" |
 
-It listens on `127.0.0.1`, which only programs on the Pi can reach. A frame is compressed once however many people watch (`PreviewEncoder`).
+It listens on `127.0.0.1`, which only programs on the Pi can reach, and refuses what a web page in a browser could ask (`NoWebPages`). A frame is compressed once however many people watch (`PreviewEncoder`).
 
 ## 18. The helpers: drift, health, cleaning up, the watchdog
 
@@ -509,12 +509,13 @@ No restart, and no frame lost. If a stored profile turns out to be unusable, the
 
 ### One request, from start to end
 
-1. **The size check** (`api/limits.py`). More than 16 KB (1 MB for a profile)? Refused with 413, *before* it is read into memory.
-2. **The origin check** (`protect` in `app.py`). A request that changes something and says it comes from another website is refused with 403.
-3. **The route.** FastAPI finds the function for the address and checks the parameters. A number that is too large or a date that is no date gives a 422 with one readable sentence.
-4. **The login check** (`require_user`). Every route but four has a parameter `user: User`, which means "only with a valid session". Without one: 401.
-5. **The work**, usually a question to `Store`. Functions written with plain `def` run on a worker thread. Those written with `async def` run on the *event loop*, which serves everybody, so anything in them that could wait (the database, the disk) is handed to a worker with `run_in_threadpool`.
-6. **The headers.** Every answer gets the security headers: which scripts may run, no framing by other sites, no guessing of file types. The answers of the API are not kept by the browser, except the pictures and clips of passes, which never change once they are written.
+1. **The front door** (`api/front_door.py`). Two checks before anything else. Is the *name* the browser asked for one of this Pi's? A web page elsewhere can trick a browser into calling the Pi by the page's own name (*DNS rebinding*), and gets a 421. And does the request arrive whole, with headers of a sensible size, within 20 seconds? If not, the connection is closed.
+2. **The size check** (`api/limits.py`). More than 16 KB (1 MB for a profile)? Refused with 413, *before* it is read into memory.
+3. **The origin check** (`protect` in `app.py`). A request that changes something and says it comes from another website is refused with 403.
+4. **The route.** FastAPI finds the function for the address and checks the parameters. A number that is too large or a date that is no date gives a 422 with one readable sentence.
+5. **The login check** (`require_user`). Every route but four has a parameter `user: User`, which means "only with a valid session". Without one: 401.
+6. **The work**, usually a question to `Store`. Functions written with plain `def` run on a worker thread. Those written with `async def` run on the *event loop*, which serves everybody, so anything in them that could wait (the database, the disk) is handed to a worker with `run_in_threadpool`.
+7. **The headers.** Every answer gets the security headers: which scripts may run, no framing by other sites, no guessing of file types. The answers of the API are not kept by the browser, except the pictures and clips of passes, which never change once they are written.
 
 The four that need no login: `/api/health`, `/api/auth/state` ("has a password been set?"), `/api/auth/login` and `/api/auth/logout`.
 
@@ -530,7 +531,7 @@ The web page itself is files in `dashboard/out`, served by `api/static.py`. Thre
 
 1. `trafficpi-admin set-password` stores a **hash** of your password, never the password. The hash is *Argon2id*, made to be slow (0.15 s) and to need 64 MB, so that guessing is expensive.
 2. You type your name and password. The browser posts them to `/api/auth/login`.
-3. **Too many wrong tries?** `LoginThrottle` remembers failures by address and by name. Eight in ten minutes, and the answer is 429.
+3. **Too many wrong tries?** `LoginThrottle` remembers failures by address and by name. Eight in ten minutes, and the answer is 429. A browser that has logged in before is counted on its own: it keeps a second cookie (`trafficpi_device`) that opens nothing but says "I have been here". Otherwise a stranger could lock you out just by guessing badly.
 4. **A free slot?** At most two passwords are checked at once (`HashingSlots`), so that a flood of logins cannot eat the memory the camera needs. The third gets a 503 at once.
 5. The password is checked. If there is no such user, a made-up hash is checked instead, so that the answer takes equally long and nobody can find out which names exist.
 6. If it is right, you get a **cookie**: your name and a 16-character *stamp* of your password's hash, signed with the secret in `secret.key`. Nobody without that file can make or change one. It lasts seven days. JavaScript cannot read it (`HttpOnly`), and other sites cannot make your browser send it (`SameSite=Strict`).
@@ -548,7 +549,7 @@ There is no list of sessions on the server. The cookie itself is the session.
 | `/api/events` | `app.py` | the newest events |
 | `/api/stops...` | `app.py` | passes to review, saying "false alarm", and their pictures and clips |
 | `/api/trails...` | `api/trail_views.py` | a day by the hour, and the paths themselves (an even sample of at most 5,000, with the true total) |
-| `/api/profile...` | `app.py` | the profile and its reference picture |
+| `/api/profile...` | `app.py` | the profile and its reference picture. Saving says which version the page started from (`base_version`), and gets a 409 if another page has saved since |
 | `/api/calibration/report` | `api/calibration_routes.py` | how good a road rectangle is, as you draw it |
 | `/api/stops/hours` | `api/stop_hours_routes.py` | when stops are judged |
 | `/api/settings` | `app.py` | the settings page |
@@ -642,7 +643,7 @@ Each **`tick`** does the same five things (`MailService._tick`):
 
 The files in `deploy/systemd/` are templates, and `scripts/install_services.sh` fills them in.
 
-- **`trafficpi-vision.service`** and **`trafficpi-api.service`** start at boot, run as an ordinary user, and are started again if they end or go quiet. Both are *sandboxed*: they may read the system and write only to the data directory. The camera service gets three times the usual share of the processor when there is not enough, and is the last thing the kernel would stop if memory ran out.
+- **`trafficpi-vision.service`** and **`trafficpi-api.service`** start at boot, run as an ordinary user, and are started again if they end or go quiet. Both are *sandboxed*: they may read the system but not your home folder (only this checkout and its data), and write only to the data directory. The camera service gets three times the usual share of the processor when there is not enough, and is the last thing the kernel would stop if memory ran out.
 - **`trafficpi-backup.timer`** makes a backup every night and keeps the newest few.
 - **`trafficpi-reboot.timer`** restarts the Pi at a quiet hour, if you asked for that.
 - **`trafficpi-link-watch.timer`** looks once a minute whether the Wi-Fi is still there, and brings it back in steps if it is not.
