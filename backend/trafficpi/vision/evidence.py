@@ -8,8 +8,12 @@ the vehicle in question boxed and the stop sign drawn. It is for a person to loo
 the picture is as small as the detector's own (640 by 360), so a number plate or a face is not
 readable in it, which is as the project wants it.
 
-All the work happens on a thread of its own. The camera loop only passes frames in, asks for
-evidence when there is an event, and picks up the names of the files that have been written.
+All the work happens on two threads of the recorder's own. One takes the frames in: it compresses
+them, keeps them, and sees which evidence has the seconds it needs. The other writes the evidence,
+which takes the better part of a second for each clip: on one thread, a queue of vehicles at the
+stop sign left frames waiting longer than there was room for, and their clips had gaps. The camera
+loop only passes frames in, asks for evidence when there is an event, and picks up the names of the
+files that have been written.
 """
 
 from __future__ import annotations
@@ -17,6 +21,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import math
+import os
 import queue
 import re
 import shutil
@@ -28,6 +33,7 @@ from collections import deque
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 import cv2
 import numpy as np
@@ -50,6 +56,10 @@ SNAPSHOT_QUALITY = 90
 MAX_WAITING_FRAMES = 30  # two seconds at the clip's rate; beyond that frames are dropped
 GIVE_UP_AFTER_S = AFTER_S + 5.0  # wall-clock seconds: a clip is finished with what there is by then
 STALE_PART_S = 600.0  # a half-written file this old is a leftover
+# How long closing waits for the clips that are still to be written: systemd gives the whole service
+# twenty seconds to stop.
+CLOSE_WITHIN_S = 10.0
+CLIP_NICENESS = "10"  # ffmpeg gives way to the camera loop, which has thirty frames a second to see
 
 # Frames in, a clip out: True if it was written. Replaceable, so that tests need no encoder.
 ClipEncoder = Callable[[Iterable[np.ndarray], float, Path], bool]
@@ -154,9 +164,15 @@ class EvidenceRecorder:
         self._incoming: queue.Queue[tuple[int, np.ndarray, tuple[TrackUpdate, ...]]] = queue.Queue(
             max_waiting
         )
-        self._jobs: deque[EvidenceJob] = deque()
+        self._jobs: deque[EvidenceJob] = deque()  # asked for and not finished
+        self._handed: set[int] = set()  # the events of those that the writer has (or had)
+        # What is to be written, with the frames for it; None tells the writer to stop. The frames
+        # are the ring's own, kept alive by being listed here, so a list costs little.
+        self._ready: queue.SimpleQueue[tuple[EvidenceJob, list[RingFrame]] | None] = (
+            queue.SimpleQueue()
+        )
         self._finished: deque[EvidenceFiles] = deque()
-        self._lock = threading.Lock()  # the jobs and the finished list
+        self._lock = threading.Lock()  # the jobs, what was handed over and the finished list
         self._last_fed_ns: int | None = None
         self._wake = threading.Event()
         self._closing = False
@@ -166,9 +182,12 @@ class EvidenceRecorder:
         self._min_free = min_free_bytes
         self._free_of = free_of
         self._space_warned_at = -math.inf
+        self._threaded = threaded  # False (in tests): everything happens inside ``drain``
         self._thread = threading.Thread(target=self._work, name="evidence", daemon=True)
+        self._writer = threading.Thread(target=self._write_all, name="evidence-writer", daemon=True)
         if threaded:
             self._thread.start()
+            self._writer.start()
 
     # --- the camera loop's side -----------------------------------------------------------
 
@@ -205,7 +224,7 @@ class EvidenceRecorder:
             return len(self._jobs)
 
     def close(self) -> None:
-        """Stop the thread, and write what is still waiting from the frames already in hand.
+        """Stop the threads, and write what is still waiting from the frames already in hand.
 
         A pass seen a second before a restart gets a clip that ends a second after it, not none.
         """
@@ -217,6 +236,11 @@ class EvidenceRecorder:
             self.drain(final=True)
         except Exception:
             log.exception("evidence: could not write what was waiting as the recorder closed")
+        self._ready.put(None)
+        if self._writer.is_alive():
+            self._writer.join(timeout=CLOSE_WITHIN_S)
+            if self._writer.is_alive():
+                log.warning("evidence: closing with %d pass(es) still to be written", self.waiting)
 
     # --- the recorder's own side ----------------------------------------------------------
 
@@ -244,30 +268,43 @@ class EvidenceRecorder:
         self._write_ready(final=final)
 
     def _write_ready(self, *, final: bool) -> None:
+        """Hand the writer each job whose seconds have been seen, with the frames for it."""
         with self._lock:
-            waiting = list(self._jobs)
+            waiting = [job for job in self._jobs if job.event_id not in self._handed]
         newest = self._ring.newest_ns
         now = self._monotonic()
         for job in waiting:
             seen_enough = newest is not None and newest >= job.at_ns + self._after_ns
             if not (seen_enough or final or now >= job.deadline):
                 continue
-            if self._too_full():
-                files = EvidenceFiles(job.event_id, None, None)
-            else:
-                try:
-                    files = self._write(job)
-                except (
-                    Exception
-                ):  # a folder that cannot be made, a full disk: the job is not tried again
-                    log.exception(
-                        "evidence: could not write the evidence of event %d", job.event_id
-                    )
-                    files = EvidenceFiles(job.event_id, None, None)
+            frames = self._ring.window(job.at_ns - self._before_ns, job.at_ns + self._after_ns)
             with self._lock:
-                if job in self._jobs:
-                    self._jobs.remove(job)
-                self._finished.append(files)
+                self._handed.add(job.event_id)
+            if self._threaded:
+                self._ready.put((job, frames))
+            else:
+                self._finish(job, frames)
+
+    def _write_all(self) -> None:
+        """The writer's thread: one job after another, until it is told to stop."""
+        while (ready := self._ready.get()) is not None:
+            self._finish(*ready)
+
+    def _finish(self, job: EvidenceJob, frames: list[RingFrame]) -> None:
+        """Write one job's evidence and note it as finished, whatever came of it."""
+        if self._too_full():
+            files = EvidenceFiles(job.event_id, None, None)
+        else:
+            try:
+                files = self._write(job, frames)
+            except Exception:  # a folder that cannot be made, a full disk: it is not tried again
+                log.exception("evidence: could not write the evidence of event %d", job.event_id)
+                files = EvidenceFiles(job.event_id, None, None)
+        with self._lock:
+            if job in self._jobs:
+                self._jobs.remove(job)
+            self._handed.discard(job.event_id)
+            self._finished.append(files)
 
     def _too_full(self) -> bool:
         """Whether the disk has less free than the floor: then nothing is written, so that the
@@ -293,8 +330,7 @@ class EvidenceRecorder:
             )
         return True
 
-    def _write(self, job: EvidenceJob) -> EvidenceFiles:
-        frames = self._ring.window(job.at_ns - self._before_ns, job.at_ns + self._after_ns)
+    def _write(self, job: EvidenceJob, frames: list[RingFrame]) -> EvidenceFiles:
         if not frames:
             log.warning("evidence: no frames to show for event %d", job.event_id)
             return EvidenceFiles(job.event_id, None, None)
@@ -401,7 +437,9 @@ def encode_clip(frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
     if first is None:
         return False
     height, width = first.shape[:2]
+    nice = shutil.which("nice")
     command = [
+        *([nice, "-n", CLIP_NICENESS] if nice else []),
         ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
         "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{width}x{height}",
         "-r", f"{fps:g}", "-i", "-",
@@ -460,75 +498,103 @@ def clean_up(
     """
     now = time.time() if now_s is None else now_s  # (a folder that is not there has nothing in it)
     cutoff = now - keep_days * 86_400
+    found, folders = _walk(folder)
     clip_cutoffs: dict[int, float] = {}
     if clip_hours and outcomes_of is not None:
-        clip_cutoffs = _clip_cutoffs(folder, clip_hours, outcomes_of, now)
-    kept: list[tuple[float, int, Path]] = []
+        clip_cutoffs = _clip_cutoffs(found, clip_hours, outcomes_of, now)
+    kept: list[_Found] = []
     removed_files = removed_bytes = 0
 
-    def remove(path: Path, size: int) -> None:
+    def remove(file: _Found) -> None:
         nonlocal removed_files, removed_bytes
         try:
-            path.unlink()
+            Path(file.path).unlink()
         except OSError:
-            log.exception("evidence: could not delete %s", path)
+            log.exception("evidence: could not delete %s", file.path)
             return
         removed_files += 1
-        removed_bytes += size
+        removed_bytes += file.size
 
-    for path in folder.rglob("*"):
-        if not path.is_file():
-            continue
-        try:
-            stat = path.stat()
-        except OSError:
-            continue
-        part = ".part" in path.name
-        clip_id = _clip_id(path)
-        too_old = stat.st_mtime < cutoff or (
-            clip_id is not None and stat.st_mtime < clip_cutoffs.get(clip_id, -math.inf)
-        )
-        if (part and now - stat.st_mtime > STALE_PART_S) or (not part and too_old):
-            remove(path, stat.st_size)
+    for file in found:
+        part = ".part" in file.name
+        clip_cutoff = clip_cutoffs.get(file.clip_id) if file.clip_id is not None else None
+        too_old = file.mtime < cutoff or (clip_cutoff is not None and file.mtime < clip_cutoff)
+        if (part and now - file.mtime > STALE_PART_S) or (not part and too_old):
+            remove(file)
         elif not part:
-            kept.append((stat.st_mtime, stat.st_size, path))
-    total = sum(size for _, size, _ in kept)
+            kept.append(file)
+    total = sum(file.size for file in kept)
     freed_so_far = (
         removed_bytes  # already given back by the age rules, and so already in the free space
     )
     free = free_of(folder) if min_free_bytes > 0 else 0
-    for _, size, path in sorted(kept):  # the oldest first
+    for file in sorted(kept, key=lambda f: (f.mtime, f.size, f.path)):  # the oldest first
         too_big = total > max_bytes
         too_full = min_free_bytes > 0 and free + (removed_bytes - freed_so_far) < min_free_bytes
         if not (too_big or too_full):
             break
-        remove(path, size)
-        total -= size
-    for directory in sorted((d for d in folder.rglob("*") if d.is_dir()), reverse=True):
+        remove(file)
+        total -= file.size
+    for directory in sorted(folders, reverse=True):  # the innermost first
         with contextlib.suppress(OSError):
             directory.rmdir()  # only if it is empty
     return removed_files, removed_bytes
 
 
+class _Found(NamedTuple):
+    """A file in the evidence folder."""
+
+    path: str
+    name: str
+    mtime: float
+    size: int
+    clip_id: int | None  # the event a clip belongs to; None for a picture and any other file
+
+
+def _walk(folder: Path) -> tuple[list[_Found], list[Path]]:
+    """Every file under ``folder`` and every folder in it, in one walk. There are some ten thousand
+    of them: the folder's own listing says which are files, and each is asked about only once."""
+    files: list[_Found] = []
+    folders: list[Path] = []
+    todo = [folder]
+    while todo:
+        here = todo.pop()
+        try:
+            entries = list(os.scandir(here))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(Path(entry.path))
+                    todo.append(Path(entry.path))
+                elif entry.is_file():
+                    stat, clip = entry.stat(), _clip_id(entry.name)
+                    files.append(_Found(entry.path, entry.name, stat.st_mtime, stat.st_size, clip))
+            except OSError:
+                continue  # it went away while we looked
+    return files, folders
+
+
 _CLIP_NAME = re.compile(r"stop-(\d+)\.mp4")
 
 
-def _clip_id(path: Path) -> int | None:
+def _clip_id(name: str) -> int | None:
     """The event a clip belongs to, from its name (``stop-<id>.mp4``); None for other files."""
-    found = _CLIP_NAME.fullmatch(path.name)
+    found = _CLIP_NAME.fullmatch(name)
     return int(found.group(1)) if found else None
 
 
 def _clip_cutoffs(
-    folder: Path,
+    files: Iterable[_Found],
     clip_hours: Mapping[str, float],
     outcomes_of: Callable[[Collection[int]], Mapping[int, str]],
     now: float,
 ) -> dict[int, float]:
-    """For each clip in the folder whose outcome has its own time: the modified time before which it
-    goes. If the outcomes cannot be read, no clip is judged by its outcome this time (the days
+    """For each clip among the files whose outcome has its own time: the modified time before which
+    it goes. If the outcomes cannot be read, no clip is judged by its outcome this time (the days
     still are, and the next clean-up tries again)."""
-    ids = {i for path in folder.rglob("stop-*.mp4") if (i := _clip_id(path)) is not None}
+    ids = {file.clip_id for file in files if file.clip_id is not None}
     if not ids:
         return {}
     try:

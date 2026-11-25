@@ -3,6 +3,7 @@ import logging
 import os
 import shutil
 import subprocess
+import threading
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -341,6 +342,54 @@ def test_the_recorder_does_its_work_on_a_thread_of_its_own(tmp_path: Path) -> No
     finally:
         recorder.close()
     assert not recorder._thread.is_alive()
+
+
+def test_frames_are_taken_in_while_a_clip_is_being_written(tmp_path: Path) -> None:
+    """Three cars in a row at the stop sign: the second and third clips must have no gaps."""
+
+    class SlowEncoder(FakeEncoder):
+        def __call__(self, frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
+            time.sleep(0.4)
+            return super().__call__(frames, fps, path)
+
+    encoder = SlowEncoder()
+    # room for a twentieth of a second of frames, and a clip takes eight times that to write
+    recorder = EvidenceRecorder(
+        tmp_path, encoder=encoder, max_waiting=3, min_free_bytes=0, before_s=0.2, after_s=0.2
+    )
+    try:
+        for n in (1, 2, 3):
+            recorder.request(job(0.2 * n, event_id=n, stem=f"2026-10-09/stop-{n}"))
+        for i in range(60):  # a second of frames, at sixty a second to be quick
+            recorder.feed(round(i / 15 * SEC), frame_at(0), [vehicle()])
+            time.sleep(1 / 60)
+        assert recorder.frames_dropped == 0
+        assert recorder.waiting >= 1  # still at it: that is what the frames did not wait for
+        assert len(recorder._ring) == 60
+    finally:
+        recorder.close()
+    assert recorder.waiting == 0 and encoder.calls == 3
+    assert sorted(done.event_id for done in recorder.poll()) == [1, 2, 3]
+
+
+def test_close_does_not_wait_for_ever_for_a_clip_that_is_stuck(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("trafficpi.vision.evidence.CLOSE_WITHIN_S", 0.2)
+    release = threading.Event()
+
+    class StuckEncoder(FakeEncoder):
+        def __call__(self, frames: Iterable[np.ndarray], fps: float, path: Path) -> bool:
+            release.wait(10)
+            return False
+
+    recorder = EvidenceRecorder(tmp_path, encoder=StuckEncoder(), min_free_bytes=0)
+    feed_seconds(recorder, 0, 1, fps=15)
+    recorder.request(job(0.5, deadline=0.0))
+    started = time.monotonic()
+    recorder.close()
+    assert time.monotonic() - started < 5.0
+    release.set()
 
 
 def test_close_writes_what_still_waits_from_the_frames_in_hand(
