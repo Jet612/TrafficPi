@@ -142,7 +142,7 @@ class CountRow(NamedTuple):
     line_id: str
     direction: int
     class_label: str
-    count: int
+    count: int  # pyright: ignore[reportIncompatibleMethodOverride] (nobody counts in a row)
 
 
 @dataclass(frozen=True, slots=True)
@@ -224,7 +224,7 @@ class Store:
         with self._sessions() as session, session.begin():
             yield session
 
-    def _plain_rows(self, query: Select[Any]) -> list[tuple[Any, ...]]:
+    def _plain_rows(self, query: Select[*tuple[Any, ...]]) -> list[tuple[Any, ...]]:
         """The rows of a query of columns, as the driver hands them over. For the questions that
         return tens of thousands: SQLAlchemy's own rows take as long again as SQLite's work. Nothing
         is converted on the way, so the query has to ask for numbers and text (no JSON columns)."""
