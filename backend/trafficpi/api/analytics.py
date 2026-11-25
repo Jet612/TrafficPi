@@ -142,17 +142,6 @@ def shares_of(counts: Mapping[str, int]) -> dict[str, int]:
             shares[outcome] += 1
             left -= 1
     return shares
-    exact = {o: counts.get(o, 0) / total * 100 for o in STOP_OUTCOMES}
-    for outcome, value in exact.items():
-        shares[outcome] = math.floor(value + 1e-9)
-    left = 100 - sum(shares.values())
-    for outcome in sorted(STOP_OUTCOMES, key=lambda o: -(exact[o] - math.floor(exact[o] + 1e-9))):
-        if left <= 0:
-            break
-        if counts.get(outcome, 0) > 0:
-            shares[outcome] += 1
-            left -= 1
-    return shares
 
 
 # The fastest speed of some passes: the speed in metres a second, the kind of vehicle, when it

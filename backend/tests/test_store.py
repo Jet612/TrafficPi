@@ -1,7 +1,10 @@
 import threading
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
+from sqlalchemy import event as sqlalchemy_event
 from sqlalchemy.exc import IntegrityError
 
 from tests.calibrations import CALIBRATION, OTHER, name_of
@@ -680,3 +683,69 @@ def test_a_stop_that_was_never_measured_is_unchanged_by_all_this(store: Store) -
         -1,
         "",
     )
+
+
+# --- the queries a page of a long history rests on -----------------------------------------------
+
+
+def test_quarters_add_up_the_minutes_of_a_quarter_of_an_hour(store: Store) -> None:
+    quarter = 1_760_000_400  # s: on a quarter of an hour
+    for second in (0, 59, 60, 899, 900):
+        store.record_count(count(), (quarter + second) * 1000)
+    store.record_count(count(line="side", direction=-1, label="bus"), (quarter + 30) * 1000)
+    rows = store.quarter_counts(quarter, quarter + 1_800)
+    assert [tuple(r) for r in rows] == [
+        (quarter, "main", 1, "car", 4),
+        (quarter, "side", -1, "bus", 1),
+        (quarter + 900, "main", 1, "car", 1),
+    ]
+    assert sum(r.count for r in rows) == sum(r.count for r in store.minute_counts(0, 2**40))
+    assert store.line_totals(quarter, quarter + 1_800) == {"main": 5, "side": 1}
+    assert store.line_totals(quarter + 900, quarter + 1_800) == {"main": 1}
+    assert store.line_totals(0, 1) == {} and store.quarter_counts(0, 1) == []
+
+
+def test_events_are_paged_by_time_though_their_ids_are_in_another_order(store: Store) -> None:
+    """One that waited for the database is stored after later ones, and has a higher id."""
+    for offset in (50, 10, 30, 10, 40, 20):
+        store.record_count(count(), minute(0) + offset)
+    seen, after = [], None
+    while page := store.events_after("count", minute(0), minute(1), after=after, limit=2):
+        seen += [(e.occurred_at - minute(0), e.id) for e in page]
+        after = (page[-1].occurred_at, page[-1].id)
+    assert seen == sorted(seen) and len(seen) == 6
+    assert [t for t, _ in seen] == [10, 10, 20, 30, 40, 50]
+
+
+def plan_of(store: Store, call: Callable[[], object]) -> str:
+    """What SQLite says it will do for the query that ``call`` makes."""
+    said: list[tuple[str, Any]] = []
+    sqlalchemy_event.listen(
+        store._engine, "before_cursor_execute", lambda *a: said.append((a[2], a[3]))
+    )
+    call()
+    statement, values = said[-1]
+    with store._engine.connect() as connection:
+        rows = connection.exec_driver_sql("explain query plan " + statement, values)
+        return " / ".join(str(row[-1]) for row in rows)
+
+
+def test_the_newest_events_and_an_export_are_read_without_sorting_every_event(store: Store) -> None:
+    newest = plan_of(store, lambda: store.recent_events(limit=50))
+    assert "TEMP B-TREE" not in newest and "SCAN events" in newest
+    export = plan_of(store, lambda: store.events_after("count", 0, 10**14, after=(5, 5), limit=50))
+    assert "TEMP B-TREE" not in export and "ix_events_type_time" in export
+
+
+def test_the_outcomes_of_more_events_than_one_statement_may_name(store: Store) -> None:
+    stop = StopEvent(0, 7, 2, "car", "elm", "rolling", hold_s=0.4, min_speed=0.31, observed_s=4.2)
+    ids = {store.record_stop(stop, minute(0) + n) for n in range(3)}
+    assert store.stop_outcomes(range(1, 40_000)) == dict.fromkeys(ids, "rolling")
+    assert store.stop_outcomes([]) == {}
+
+
+def test_settings_that_are_saved_together_are_all_there_or_not_at_all(store: Store) -> None:
+    store.set_settings({"a": 1, "b": [2]})
+    with pytest.raises(Exception, match="serializable"):
+        store.set_settings({"a": 3, "b": object()})
+    assert store.get_setting("a") == 1 and store.get_setting("b") == [2]

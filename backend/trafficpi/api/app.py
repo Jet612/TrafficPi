@@ -642,7 +642,7 @@ def create_app(
         period = analytics.period_for(
             ctx.clock.now_ms(), tz, days, None if first_s is None else first_s * 1000
         )
-        rows = ctx.store.minute_counts(period.start_ms // 1000, period.end_ms // 1000)
+        rows = ctx.store.quarter_counts(period.start_ms // 1000, period.end_ms // 1000)
         return analytics.traffic_stats(rows, tz, period, line_names())
 
     @app.get("/api/stats/speeds", response_model=SpeedStats)
@@ -663,10 +663,8 @@ def create_app(
         current = ctx.store.current_calibration()
         every = ctx.store.speed_rows(period.start_ms, period.end_ms, line=line)
         rows = [r for r in every if current is not None and r.calibration == current]
-        counted: dict[str, int] = {}
-        for count in ctx.store.minute_counts(period.start_ms // 1000, period.end_ms // 1000):
-            if line is None or count.line_id == line:
-                counted[count.line_id] = counted.get(count.line_id, 0) + count.count
+        totals = ctx.store.line_totals(period.start_ms // 1000, period.end_ms // 1000)
+        counted = {name: n for name, n in totals.items() if line is None or name == line}
         units = ctx.store.get_setting("units", "mph")
         return analytics.speed_stats(
             rows,

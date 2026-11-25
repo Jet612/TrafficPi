@@ -87,13 +87,13 @@ def _text(rows: list[list[str]]) -> str:
 def _paged(
     store: Store, type: str, start_ms: int, end_ms: int, rows_of: Callable[[EventRow], list[str]]
 ) -> Iterator[str]:
-    after = 0
+    after: tuple[int, int] | None = None
     while True:
-        page = store.events_after(type, start_ms, end_ms, after_id=after, limit=PAGE)
+        page = store.events_after(type, start_ms, end_ms, after=after, limit=PAGE)
         if not page:
             return
         yield _text([rows_of(event) for event in page])
-        after = page[-1].id
+        after = (page[-1].occurred_at, page[-1].id)
         if len(page) < PAGE:
             return
 

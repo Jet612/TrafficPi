@@ -9,7 +9,7 @@ it and stores what comes out.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from typing import NamedTuple
 
 # Bits 0 to 3 of `vcgencmd get_throttled` describe the present (under-voltage, the clock capped,
 # throttled, the soft temperature limit); bits 16 to 19 stay set since the boot and say nothing
@@ -19,8 +19,7 @@ UNDER_VOLTAGE = 0b0001
 SLOWED_DOWN = 0b1110  # capped, throttled or at the soft limit: the board is holding itself back
 
 
-@dataclass(frozen=True, slots=True)
-class HealthRow:
+class HealthRow(NamedTuple):
     minute_start: int  # seconds since the epoch, on a minute
     temp_c_max: float | None  # the hottest reading in the minute
     cpu_percent: float | None  # the whole machine, mean

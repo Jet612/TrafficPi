@@ -2,15 +2,28 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
+from itertools import batched
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, NamedTuple, cast
 
-from sqlalchemy import CursorResult, Engine, delete, func, or_, select
+from sqlalchemy import (
+    ColumnElement,
+    CursorResult,
+    Engine,
+    UnaryExpression,
+    case,
+    delete,
+    func,
+    literal,
+    or_,
+    select,
+)
 from sqlalchemy.dialects.sqlite import insert
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import InstrumentedAttribute, Session, sessionmaker
+from sqlalchemy.sql.operators import custom_op
 
 from trafficpi.core import evidence_settings as ev
 from trafficpi.core import stop_hours as sh
@@ -44,8 +57,15 @@ from trafficpi.vision.rules import CountEvent, StopEvent
 from trafficpi.vision.trails import FinishedTrail
 
 DEFAULT_CAMERA = "default"
+QUARTER_S = 900
+MAX_BOUND_VALUES = 10_000  # in one statement; SQLite's own limit is 32,766
 STOP_OUTCOMES = ("stopped", "rolling", "did_not_stop", "indeterminate")
 REVIEW_STATES = ("confirmed", "false_positive")  # and None: not looked at yet
+
+
+def _not_by_index(column: InstrumentedAttribute[str]) -> ColumnElement[str]:
+    """The column, in a form that SQLite will not look up in an index (a unary plus)."""
+    return UnaryExpression(column, operator=custom_op("+"), type_=column.type)
 
 
 def _event_row(r: Event) -> EventRow:
@@ -64,6 +84,11 @@ def _event_row(r: Event) -> EventRow:
     )
 
 
+# Rows that are read by the ten thousand (``CountRow``, ``StopStatRow``, ``SpeedRow``) are named
+# tuples: a page of a year's data makes hundreds of thousands, and a dataclass costs three times as
+# much to make. For the same reason the queries that fill them ask for columns and not for objects.
+
+
 @dataclass(frozen=True, slots=True)
 class EventRow:
     id: int
@@ -79,8 +104,7 @@ class EventRow:
     reviewed_at: int | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class StopStatRow:
+class StopStatRow(NamedTuple):
     """What the sums over stop events need of one of them (the Data page)."""
 
     occurred_at: int  # ms since the epoch, UTC
@@ -100,8 +124,7 @@ class StopStatRow:
     calibration: str = ""  # the calibration those were measured under; "" if there are none
 
 
-@dataclass(frozen=True, slots=True)
-class SpeedRow:
+class SpeedRow(NamedTuple):
     """What the speed sums need of a count that has a measured speed."""
 
     occurred_at: int  # ms since the epoch, UTC
@@ -112,8 +135,7 @@ class SpeedRow:
     calibration: str  # the calibration it was measured under; "" if unknown
 
 
-@dataclass(frozen=True, slots=True)
-class CountRow:
+class CountRow(NamedTuple):
     bucket_start: int  # s since the epoch, UTC, aligned to a minute
     line_id: str
     direction: int
@@ -139,18 +161,6 @@ class UserRow:
     password_hash: str
 
 
-def _in_force(
-    value: float | None, calibration: str | None, current: str | None, any_calibration: bool
-) -> float:
-    """A speed kept in an event, or -1 if it has none or was measured under another calibration
-    than the one in force."""
-    if value is None or not (
-        any_calibration or (calibration is not None and calibration == current)
-    ):
-        return -1.0
-    return float(value)
-
-
 def _measured_speeds(event: StopEvent) -> dict[str, Any]:
     """The speeds in metres a second that a calibrated camera measured for a stop, with the
     calibration they came from; nothing at all if none was (so that an uncalibrated pass is stored
@@ -163,6 +173,28 @@ def _measured_speeds(event: StopEvent) -> dict[str, Any]:
     if all(value < 0 for value in speeds.values()):
         return {}
     return {**speeds, "cal": event.calibration}
+
+
+def trail_values(settings: TrailSettings) -> dict[str, Any]:
+    """Which trails are saved, as the settings they are stored as."""
+    return {
+        ENABLED_KEY: settings.enabled,
+        PEOPLE_KEY: settings.people,
+        KEEP_DAYS_KEY: settings.keep_days,
+    }
+
+
+def evidence_values(settings: EvidenceSettings) -> dict[str, Any]:
+    """Which evidence is kept, as the settings it is stored as."""
+    return {
+        ev.ENABLED_KEY: settings.enabled,
+        ev.KEEP_DAYS_KEY: settings.keep_days,
+        ev.MAX_MB_KEY: settings.max_mb,
+        ev.ROLLING_CLIP_HOURS_KEY: settings.rolling_clip_hours,
+        ev.DID_NOT_STOP_CLIP_HOURS_KEY: settings.did_not_stop_clip_hours,
+        ev.KEEP_ROLLING_KEY: settings.keep_rolling,
+        ev.KEEP_DID_NOT_STOP_KEY: settings.keep_did_not_stop,
+    }
 
 
 class Store:
@@ -290,20 +322,43 @@ class Store:
 
     def minute_counts(self, start_s: int, end_s: int) -> list[CountRow]:
         """Per-minute totals for minutes starting in ``[start_s, end_s)``, oldest first."""
+        m = MinuteCount
+        query = (
+            select(m.bucket_start, m.line_id, m.direction, m.class_label, m.count)
+            .where(m.camera_id == self.camera_id, m.bucket_start >= start_s, m.bucket_start < end_s)
+            .order_by(m.bucket_start, m.line_id, m.direction)
+        )
         with self._session() as s:
-            rows = s.execute(
-                select(MinuteCount)
-                .where(
-                    MinuteCount.camera_id == self.camera_id,
-                    MinuteCount.bucket_start >= start_s,
-                    MinuteCount.bucket_start < end_s,
-                )
-                .order_by(MinuteCount.bucket_start, MinuteCount.line_id, MinuteCount.direction)
-            ).scalars()
-            return [
-                CountRow(r.bucket_start, r.line_id, r.direction, r.class_label, r.count)
-                for r in rows
-            ]
+            return [CountRow._make(row) for row in s.execute(query)]
+
+    def quarter_counts(self, start_s: int, end_s: int) -> list[CountRow]:
+        """Like :meth:`minute_counts`, with the minutes of each quarter of an hour added together
+        (``bucket_start`` is the quarter's first second), oldest first.
+
+        Every time zone's offset is a whole number of quarters, so sums by local hour, day or
+        weekday need no finer rows, and the database adds them up much faster than we would.
+        """
+        m = MinuteCount
+        quarter = (m.bucket_start - m.bucket_start % QUARTER_S).label("quarter")
+        query = (
+            select(quarter, m.line_id, m.direction, m.class_label, func.sum(m.count))
+            .where(m.camera_id == self.camera_id, m.bucket_start >= start_s, m.bucket_start < end_s)
+            .group_by(quarter, m.line_id, m.direction, m.class_label)
+            .order_by(quarter, m.line_id, m.direction)
+        )
+        with self._session() as s:
+            return [CountRow._make(row) for row in s.execute(query)]
+
+    def line_totals(self, start_s: int, end_s: int) -> dict[str, int]:
+        """How many objects each counting line counted in the minutes in ``[start_s, end_s)``."""
+        m = MinuteCount
+        query = (
+            select(m.line_id, func.sum(m.count))
+            .where(m.camera_id == self.camera_id, m.bucket_start >= start_s, m.bucket_start < end_s)
+            .group_by(m.line_id)
+        )
+        with self._session() as s:
+            return {line: int(total) for line, total in s.execute(query)}
 
     def recent_events(
         self,
@@ -314,7 +369,9 @@ class Store:
         since_ms: int | None = None,
     ) -> list[EventRow]:
         """Newest first. Pass the last id seen as ``before_id`` to get the next page."""
-        query = select(Event).where(Event.camera_id == self.camera_id)
+        # The plus sign keeps SQLite from using an index on the camera, which holds every row there
+        # is: it would then sort them all to find the newest few. The ids are in order as they are.
+        query = select(Event).where(_not_by_index(Event.camera_id) == self.camera_id)
         if before_id is not None:
             query = query.where(Event.id < before_id)
         if type is not None:
@@ -326,20 +383,31 @@ class Store:
             return [_event_row(r) for r in rows]
 
     def events_after(
-        self, type: str, start_ms: int, end_ms: int, *, after_id: int = 0, limit: int = 2_000
+        self,
+        type: str,
+        start_ms: int,
+        end_ms: int,
+        *,
+        after: tuple[int, int] | None = None,
+        limit: int = 2_000,
     ) -> list[EventRow]:
         """Events of one type in ``[start_ms, end_ms)``, oldest first, ``limit`` at a time: pass the
-        last id seen as ``after_id`` for the next page. For an export, which must not hold a year
-        of rows in memory at once."""
+        ``(occurred_at, id)`` of the last one seen as ``after`` for the next page. For an export,
+        which must not hold a year of rows in memory at once.
+
+        That pair is what the index on the type and the time is ordered by, so each page starts
+        where the last one ended. Ordered by id alone, every page sorted the whole range again.
+        """
         query = select(Event).where(
             Event.camera_id == self.camera_id,
             Event.type == type,
-            Event.occurred_at >= start_ms,
+            Event.occurred_at >= (start_ms if after is None else after[0]),
             Event.occurred_at < end_ms,
-            Event.id > after_id,
         )
+        if after is not None:
+            query = query.where(or_(Event.occurred_at > after[0], Event.id > after[1]))
         with self._session() as s:
-            rows = s.execute(query.order_by(Event.id).limit(limit)).scalars()
+            rows = s.execute(query.order_by(Event.occurred_at, Event.id).limit(limit)).scalars()
             return [_event_row(r) for r in rows]
 
     # --- stops: what vehicles did at stop signs, and what a person made of it -------------------
@@ -428,21 +496,34 @@ class Store:
         was wrong and the one that is right. ``any_calibration`` keeps them.
         """
         details = Event.details
+        current = self.current_calibration()
+
+        def number(key: str, missing: float = -1.0) -> ColumnElement[float]:
+            return func.coalesce(details[key].as_float(), missing)
+
+        def in_force(key: str) -> ColumnElement[float]:
+            """A speed, or -1 if there is none or it was measured under another calibration."""
+            if any_calibration:
+                return number(key)
+            if current is None:
+                return literal(-1.0)
+            return case((details["cal"].as_string() == current, number(key)), else_=-1.0)
+
         query = (
-            select(
+            select(  # in the order of StopStatRow's fields, ready to be one
                 Event.occurred_at,
-                Event.class_label,
-                Event.line_id,
-                details["outcome"].as_string(),
+                func.coalesce(Event.class_label, ""),
+                func.coalesce(Event.line_id, ""),
+                func.coalesce(details["outcome"].as_string(), ""),
                 Event.review,
-                details["hold_s"].as_float(),
-                details["min_speed"].as_float(),
-                details["observed_s"].as_float(),
-                details["max_speed"].as_float(),
-                details["min_speed_ms"].as_float(),
-                details["max_speed_ms"].as_float(),
-                details["line_speed_ms"].as_float(),
-                details["cal"].as_string(),
+                number("hold_s", 0.0),
+                number("min_speed"),
+                number("observed_s", 0.0),
+                number("max_speed"),
+                in_force("min_speed_ms"),
+                in_force("max_speed_ms"),
+                in_force("line_speed_ms"),
+                func.coalesce(details["cal"].as_string(), ""),
             )
             .where(
                 Event.camera_id == self.camera_id,
@@ -454,40 +535,8 @@ class Store:
         )
         if sign is not None:
             query = query.where(Event.line_id == sign)
-        current = self.current_calibration()
         with self._session() as s:
-            return [
-                StopStatRow(
-                    occurred_at=at,
-                    kind=kind or "",
-                    sign=line or "",
-                    outcome=outcome or "",
-                    review=review,
-                    hold_s=0.0 if hold is None else float(hold),
-                    min_speed=-1.0 if speed is None else float(speed),
-                    observed_s=0.0 if watched is None else float(watched),
-                    max_speed=-1.0 if quickest is None else float(quickest),
-                    min_speed_ms=_in_force(slow_ms, cal, current, any_calibration),
-                    max_speed_ms=_in_force(fast_ms, cal, current, any_calibration),
-                    line_speed_ms=_in_force(line_ms, cal, current, any_calibration),
-                    calibration=cal or "",
-                )
-                for (
-                    at,
-                    kind,
-                    line,
-                    outcome,
-                    review,
-                    hold,
-                    speed,
-                    watched,
-                    quickest,
-                    slow_ms,
-                    fast_ms,
-                    line_ms,
-                    cal,
-                ) in s.execute(query)
-            ]
+            return [StopStatRow._make(row) for row in s.execute(query)]
 
     def speed_rows(self, start_ms: int, end_ms: int, *, line: str | None = None) -> list[SpeedRow]:
         """Every count in ``[start_ms, end_ms)`` that has a measured speed (of one counting line, if
@@ -496,13 +545,13 @@ class Store:
         details = Event.details
         speed = details["speed_ms"].as_float()
         query = (
-            select(
+            select(  # in the order of SpeedRow's fields, ready to be one
                 Event.occurred_at,
-                Event.class_label,
-                Event.line_id,
-                Event.direction,
+                func.coalesce(Event.class_label, ""),
+                func.coalesce(Event.line_id, ""),
+                func.coalesce(Event.direction, 0),
                 speed,
-                details["cal"].as_string(),
+                func.coalesce(details["cal"].as_string(), ""),
             )
             .where(
                 Event.camera_id == self.camera_id,
@@ -516,10 +565,7 @@ class Store:
         if line is not None:
             query = query.where(Event.line_id == line)
         with self._session() as s:
-            return [
-                SpeedRow(at, kind or "", line_id or "", direction or 0, float(value), cal or "")
-                for at, kind, line_id, direction, value, cal in s.execute(query)
-            ]
+            return [SpeedRow._make(row) for row in s.execute(query)]
 
     def current_calibration(self) -> str | None:
         """The name (``GroundCalibration.id``) of the speed calibration in the saved profile; None
@@ -568,17 +614,20 @@ class Store:
 
     def stop_outcomes(self, event_ids: Collection[int]) -> dict[int, str]:
         """The outcome of each of these stop events (those that exist and have one)."""
-        if not event_ids:
-            return {}
+        found: dict[int, str] = {}
         with self._session() as s:
-            rows = s.execute(
-                select(Event.id, Event.details["outcome"].as_string()).where(
-                    Event.camera_id == self.camera_id,
-                    Event.type == "stop",
-                    Event.id.in_(list(event_ids)),
+            for ids in batched(
+                event_ids, MAX_BOUND_VALUES, strict=False
+            ):  # SQLite limits a statement's values
+                rows = s.execute(
+                    select(Event.id, Event.details["outcome"].as_string()).where(
+                        Event.camera_id == self.camera_id,
+                        Event.type == "stop",
+                        Event.id.in_(ids),
+                    )
                 )
-            ).all()
-        return {event_id: name for event_id, name in rows if name is not None}
+                found.update((event_id, name) for event_id, name in rows if name is not None)
+        return found
 
     def attach_evidence(self, event_id: int, snapshot: str | None, clip: str | None) -> bool:
         """Record where the picture and the clip of a stop event were written (paths relative to
@@ -788,29 +837,14 @@ class Store:
 
     def health_between(self, from_s: int, to_s: int) -> list[HealthRow]:
         """The minutes that began from ``from_s`` up to ``to_s`` (not included), oldest first."""
+        h = HealthSample
+        query = (
+            select(*(getattr(h, name) for name in HealthRow._fields))
+            .where(h.camera_id == self.camera_id, h.minute_start >= from_s, h.minute_start < to_s)
+            .order_by(h.minute_start)
+        )
         with self._session() as s:
-            found = s.execute(
-                select(HealthSample)
-                .where(
-                    HealthSample.camera_id == self.camera_id,
-                    HealthSample.minute_start >= from_s,
-                    HealthSample.minute_start < to_s,
-                )
-                .order_by(HealthSample.minute_start)
-            ).scalars()
-            return [
-                HealthRow(
-                    minute_start=h.minute_start,
-                    temp_c_max=h.temp_c_max,
-                    cpu_percent=h.cpu_percent,
-                    fps_mean=h.fps_mean,
-                    fps_min=h.fps_min,
-                    throttled=h.throttled,
-                    samples=h.samples,
-                    camera_ok_samples=h.camera_ok_samples,
-                )
-                for h in found
-            ]
+            return [HealthRow._make(row) for row in s.execute(query)]
 
     def delete_health_before(self, cutoff_s: int, *, limit: int = 2_000) -> int:
         """Delete up to ``limit`` minutes older than ``cutoff_s``; returns how many went."""
@@ -866,9 +900,7 @@ class Store:
         )
 
     def set_trail_settings(self, settings: TrailSettings) -> None:
-        self.set_setting(ENABLED_KEY, settings.enabled)
-        self.set_setting(PEOPLE_KEY, settings.people)
-        self.set_setting(KEEP_DAYS_KEY, settings.keep_days)
+        self.set_settings(trail_values(settings))
 
     def get_evidence_settings(self) -> EvidenceSettings:
         """Whether evidence is kept, how long and how much; unusable stored values are ignored."""
@@ -898,27 +930,25 @@ class Store:
         )
 
     def set_evidence_settings(self, settings: EvidenceSettings) -> None:
-        self.set_setting(ev.ENABLED_KEY, settings.enabled)
-        self.set_setting(ev.KEEP_DAYS_KEY, settings.keep_days)
-        self.set_setting(ev.MAX_MB_KEY, settings.max_mb)
-        self.set_setting(ev.ROLLING_CLIP_HOURS_KEY, settings.rolling_clip_hours)
-        self.set_setting(ev.DID_NOT_STOP_CLIP_HOURS_KEY, settings.did_not_stop_clip_hours)
-        self.set_setting(ev.KEEP_ROLLING_KEY, settings.keep_rolling)
-        self.set_setting(ev.KEEP_DID_NOT_STOP_KEY, settings.keep_did_not_stop)
+        self.set_settings(evidence_values(settings))
 
     def get_stop_hours(self) -> StopHours:
         """When stop signs are judged; nothing usable stored is no limit at all."""
         return read_stop_hours(self.get_setting)
 
     def set_stop_hours(self, hours: StopHours) -> None:
-        self.set_setting(sh.DAYLIGHT_KEY, hours.daylight)
-        self.set_setting(sh.LATITUDE_KEY, hours.latitude)
-        self.set_setting(sh.LONGITUDE_KEY, hours.longitude)
-        self.set_setting(sh.BEFORE_SUNRISE_KEY, hours.before_sunrise_min)
-        self.set_setting(sh.AFTER_SUNSET_KEY, hours.after_sunset_min)
-        self.set_setting(sh.CLOCK_KEY, hours.clock)
-        self.set_setting(sh.RANGES_KEY, ranges_as_stored(hours.ranges))
-        self.set_setting(sh.DAYS_KEY, sorted(hours.days))
+        self.set_settings(
+            {
+                sh.DAYLIGHT_KEY: hours.daylight,
+                sh.LATITUDE_KEY: hours.latitude,
+                sh.LONGITUDE_KEY: hours.longitude,
+                sh.BEFORE_SUNRISE_KEY: hours.before_sunrise_min,
+                sh.AFTER_SUNSET_KEY: hours.after_sunset_min,
+                sh.CLOCK_KEY: hours.clock,
+                sh.RANGES_KEY: ranges_as_stored(hours.ranges),
+                sh.DAYS_KEY: sorted(hours.days),
+            }
+        )
 
     # --- settings and profile --------------------------------------------------------------
 
@@ -928,12 +958,17 @@ class Store:
             return default if row is None else row.value
 
     def set_setting(self, key: str, value: Any) -> None:
+        self.set_settings({key: value})
+
+    def set_settings(self, values: Mapping[str, Any]) -> None:
+        """Save several settings together: whoever reads them has all of the new ones or none."""
         with self._session() as s:
-            s.execute(
-                insert(Setting)
-                .values(key=key, value=value)
-                .on_conflict_do_update(index_elements=["key"], set_={"value": value})
-            )
+            for key, value in values.items():
+                s.execute(
+                    insert(Setting)
+                    .values(key=key, value=value)
+                    .on_conflict_do_update(index_elements=["key"], set_={"value": value})
+                )
 
     def get_profile(self) -> tuple[dict[str, Any], int] | None:
         """The camera's configuration document and its version, or None if none was saved."""
@@ -979,7 +1014,7 @@ class Store:
 
     def user_count(self) -> int:
         with self._session() as s:
-            return len(s.execute(select(User.id)).all())
+            return s.execute(select(func.count(User.id))).scalar_one()
 
     def usernames(self) -> list[str]:
         """Who can log in, in alphabetical order (never their password hashes)."""
