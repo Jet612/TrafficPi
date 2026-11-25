@@ -515,7 +515,7 @@ No restart. When the road has been measured anew, how far the new map can be bel
 4. **The route.** FastAPI finds the function for the address and checks the parameters. A number that is too large or a date that is no date gives a 422 with one readable sentence.
 5. **The login check** (`require_user`). Every route but four asks for it, with a parameter `user: User` or for a whole group at once, and answers 401 without a valid session. The live socket checks for itself.
 6. **The work**, usually a question to `Store`. Functions written with plain `def` run on a worker thread. Those written with `async def` run on the *event loop*, which serves everybody, so anything in them that could wait (the database, the disk) is handed to a worker with `run_in_threadpool`.
-7. **The headers.** Every answer gets the security headers: which scripts may run, no framing by other sites, no guessing of file types. The answers of the API are not kept by the browser, except the pictures and clips of passes, which never change once they are written.
+7. **The headers.** Every answer gets the security headers: which scripts may run, no framing by other sites, no guessing of file types. The answers of the API are not kept by the browser, except the pictures and clips of passes, which never change once they are written: those it may keep, but it asks each time whether it may still show them.
 
 The four that need no login: `/api/health`, `/api/auth/state` ("has a password been set?"), `/api/auth/login` and `/api/auth/logout`.
 
